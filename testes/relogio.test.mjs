@@ -14,3 +14,10 @@ test('troca o nome quando mudou', async () => { const log = []; const r = await 
 test('não chama o Discord de novo quando já está certo', async () => { const log = []; const n = nomeDoCanal(t('2026-12-05T13:30:00')); const r = await atualizaCanal(env, t('2026-12-05T13:30:00'), simula(n, log)); assert.equal(r.mudou, false); assert.equal(log.length, 1); });
 test('erro claro sem segredos', async () => assert.rejects(() => atualizaCanal({}, 0, async () => {}), /Faltam os segredos/));
 test('erro do Discord vira exceção', async () => assert.rejects(() => atualizaCanal(env, 0, async () => new Response('Missing Access', { status: 403 })), /403/));
+
+import app from '../src/index.js';
+test('/atualizar mostra erro com dica quando o Discord nega', async () => {
+  const f0 = globalThis.fetch; globalThis.fetch = async () => new Response('Missing Access', { status: 403 });
+  try { const r = await app.fetch(new Request('https://x/atualizar'), env); const t = await r.text(); assert.match(t, /ERRO/); assert.match(t, /Gerenciar canais/); } finally { globalThis.fetch = f0; }
+});
+test('página inicial não mexe no Discord', async () => { const r = await app.fetch(new Request('https://x/'), env); assert.match(await r.text(), /no ar/); });
