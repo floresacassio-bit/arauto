@@ -1,0 +1,43 @@
+// Recebe as interações do Discord (cliques nos comandos "Apps → Registrar jogador" e "Apps → Trocar personagem").
+import { assinaturaValida, criaApi } from './discord.js';
+import { podeUsar, registrar, trocarPersonagem } from './membros.js';
+
+const json = o => new Response(JSON.stringify(o), { headers: { 'content-type': 'application/json' } });
+const so_voce = content => json({ type: 4, data: { content, flags: 64 } });   // resposta que só quem clicou vê
+const nomeDe = i => (i.member && (i.member.nick || (i.member.user && (i.member.user.global_name || i.member.user.username)))) || 'a equipe';
+
+// Edita a resposta "só para você" depois que o trabalho termina (a resposta inicial precisa sair em menos de 3 segundos)
+async function responde(f, i, texto) {
+  await f(`https://discord.com/api/v10/webhooks/${i.application_id}/${i.token}/messages/@original`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ content: texto.slice(0, 1900) }) });
+}
+const fim = (r) => r.ok ? ['✅ ' + r.resumo, ...r.avisos.map(a => '⚠️ ' + a)].join('\n') : '❌ ' + r.erro;
+
+export async function trataInteracao(req, env, ctx, f = fetch) {
+  const corpo = await req.text();
+  if (!(await assinaturaValida(corpo, req.headers.get('x-signature-ed25519'), req.headers.get('x-signature-timestamp'), env.DISCORD_PUBLIC_KEY))) return new Response('assinatura inválida', { status: 401 });
+  const i = JSON.parse(corpo);
+  if (i.type === 1) return json({ type: 1 });                              // o Discord testa o endereço com um "ping"
+  if (!i.guild_id) return so_voce('Este comando só funciona dentro do servidor.');
+  if (!podeUsar(i.member)) return so_voce('Você não tem permissão para usar este comando. Ele é da administração.');
+  const api = criaApi(env, f);
+  const tarefa = (fn) => { ctx.waitUntil(fn().then(r => responde(f, i, fim(r))).catch(e => { console.error('arauto', e && e.message); return responde(f, i, '❌ Erro inesperado. Tente de novo; se repetir, avise o responsável pelo bot.'); })); return json({ type: 5, data: { flags: 64 } }); };
+
+  if (i.type === 2 && i.data.type === 3) {                                 // clique direito numa mensagem
+    const msg = i.data.resolved && i.data.resolved.messages && i.data.resolved.messages[i.data.target_id];
+    if (!msg || !msg.author) return so_voce('Não consegui ler a mensagem escolhida.');
+    if (msg.author.bot) return so_voce('Essa mensagem é de um bot. Use o comando na ficha enviada pelo próprio jogador.');
+    const alvoId = msg.author.id, porNome = nomeDe(i);
+    if (i.data.name === 'Registrar jogador') {
+      const m = i.data.resolved.members && i.data.resolved.members[alvoId], sugestao = ((m && m.nick) || msg.author.global_name || msg.author.username || '').slice(0, 32);
+      return json({ type: 9, data: { custom_id: `reg:${i.channel_id}:${msg.id}:${alvoId}`, title: 'Registrar jogador', components: [{ type: 1, components: [{ type: 4, custom_id: 'apelido', label: 'Apelido (nome no servidor)', style: 1, min_length: 1, max_length: 32, required: true, value: sugestao || undefined, placeholder: 'Ex.: Fulano de Tal' }] }] } });
+    }
+    if (i.data.name === 'Trocar personagem') return tarefa(() => trocarPersonagem(api, { guildId: i.guild_id, canalId: i.channel_id, msgId: msg.id, alvoId, botId: i.application_id, porNome }));
+  }
+  if (i.type === 5 && String(i.data.custom_id).startsWith('reg:')) {      // o administrador digitou o apelido
+    const [, canalId, msgId, alvoId] = i.data.custom_id.split(':');
+    const apelido = String(((i.data.components || [])[0]?.components || [])[0]?.value || '').replace(/\s+/g, ' ').trim();
+    if (!apelido || apelido.length > 32) return so_voce('O apelido precisa ter de 1 a 32 caracteres.');
+    return tarefa(() => registrar(api, { guildId: i.guild_id, canalId, msgId, alvoId, apelido, porNome: nomeDe(i) }));
+  }
+  return so_voce('Comando não reconhecido.');
+}

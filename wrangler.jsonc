@@ -6,7 +6,7 @@
   // Roda nos minutos 0 e 30 de toda hora (UTC e Brasília têm os mesmos minutos)
   "triggers": { "crons": ["0,30 * * * *"] },
   // ID do canal de voz do relógio (não é segredo). O token NÃO vai aqui: fica como segredo no painel da Cloudflare.
-  "vars": { "CANAL_RELOGIO_ID": "1578816924291440751" },
+  "vars": { "CANAL_RELOGIO_ID": "1578816924291440751", "DISCORD_APP_ID": "1578811314065899642" },
   // Liga os registros (logs) do painel, para ver o que o bot fez a cada execução
   "observability": { "enabled": true }
 }
