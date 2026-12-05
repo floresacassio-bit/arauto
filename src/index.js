@@ -4,6 +4,7 @@ import { estado, fmtRP } from './tempo.js';
 import { trataInteracao } from './interacoes.js';
 import { criaApi, erroTxt } from './discord.js';
 import { COMANDOS } from './comandos.js';
+import { atualizaCanalAno, nomeDoCanalAno } from './ano.js';
 
 const API = 'https://discord.com/api/v10';
 const EMOJI = '⏳';   // emoji do nome do canal: troque aqui, se quiser outro
@@ -38,7 +39,10 @@ const dica = msg => /\b401\b/.test(msg) ? 'O token do bot está errado ou foi re
 let ultimaForca = 0;
 export default {
   // Cron: roda em :00 e :30 (ver wrangler.jsonc). Usa o horário agendado, que é exatamente a virada da meia hora.
-  async scheduled(ev, env, ctx) { ctx.waitUntil(atualizaCanal(env, ev.scheduledTime).then(r => console.log('canal:', r.nome, r.mudou ? '(atualizado)' : '(já estava certo)')).catch(e => console.error('arauto', e.message))); },
+  async scheduled(ev, env, ctx) {
+    ctx.waitUntil(atualizaCanal(env, ev.scheduledTime).then(r => console.log('canal:', r.nome, r.mudou ? '(atualizado)' : '(já estava certo)')).catch(e => console.error('arauto', e.message)));
+    ctx.waitUntil(atualizaCanalAno(env, ev.scheduledTime).then(r => r.pulou || console.log('ano:', r.nome || r.motivo, r.mudou ? '(atualizado)' : '')).catch(e => console.error('arauto', e.message)));
+  },
   async fetch(req, env, ctx) {
     const url = new URL(req.url), txt = t => new Response(t + '\n', { headers: { 'content-type': 'text/plain; charset=utf-8' } });
     // Endereço que o Discord chama quando alguém usa os comandos (cadastre em "Interactions Endpoint URL" no portal do Discord)
@@ -60,9 +64,13 @@ export default {
     if (url.pathname === '/atualizar') {
       if (Date.now() - ultimaForca < 20e3) return txt('Aguarde alguns segundos e tente de novo.');
       ultimaForca = Date.now();
-      try { const r = await atualizaCanal(env, Date.now()); return txt(r.mudou ? 'OK: o canal foi renomeado para ' + r.nome : 'OK: o canal já estava com o nome certo (' + r.nome + ')'); }
-      catch (e) { return txt('ERRO: ' + e.message + '\n\nO que fazer: ' + (dica(e.message) || 'me mande este texto.')); }
+      const saida = [];
+      try { const r = await atualizaCanal(env, Date.now()); saida.push(r.mudou ? 'OK: o canal do relógio foi renomeado para ' + r.nome : 'OK: o canal do relógio já estava com o nome certo (' + r.nome + ')'); }
+      catch (e) { saida.push('ERRO no relógio: ' + e.message + '\nO que fazer: ' + (dica(e.message) || 'me mande este texto.')); }
+      try { const r = await atualizaCanalAno(env, Date.now()); saida.push(r.pulou ? 'Canal do ano: desligado (' + r.motivo + ')' : r.mudou ? 'OK: o canal do ano foi renomeado para ' + r.nome : 'OK: o canal do ano já está certo (' + (r.nome || r.motivo) + ')'); }
+      catch (e) { saida.push('ERRO no canal do ano: ' + e.message + '\nO que fazer: ' + (dica(e.message) || 'me mande este texto.')); }
+      return txt(saida.join('\n\n'));
     }
-    return txt('Arauto ALRP no ar.\nNome do canal agora: ' + nomeDoCanal(Date.now()) + '\nPara testar a troca agora: /atualizar');
+    return txt('Arauto ALRP no ar.\nNome do canal agora: ' + nomeDoCanal(Date.now()) + '\nNome do canal do ano agora: ' + (nomeDoCanalAno(Date.now()) || '(tempo parado)') + '\nPara testar a troca agora: /atualizar');
   },
 };
