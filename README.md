@@ -5,8 +5,10 @@ Bot do servidor do ALRP. Primeira função: renomear um canal de voz com a data 
 
 - `src/index.js`  o bot (renomeia o canal)
 - `src/tempo.js`  regra da Tabela de Tempo do RP (a mesma do site e do PJe)
+- `src/interacoes.js`, `src/membros.js`, `src/discord.js`, `src/comandos.js`, `src/config.js`  registro e troca de personagem (comandos "Apps" ao clicar com o direito na ficha)
 - `src/dados.js`  o que muda todo mês: pausas, recessos, anos fora do padrão
 - `wrangler.jsonc` configuração e horário da tarefa (minutos 0 e 30)
 
-Segredos (configurados só na Cloudflare, nunca neste repositório): `DISCORD_BOT_TOKEN` e `CANAL_RELOGIO_ID`.
+Segredos (só na Cloudflare, nunca neste repositório): `DISCORD_BOT_TOKEN` e `DISCORD_PUBLIC_KEY`. Variáveis: `CANAL_RELOGIO_ID`, `DISCORD_APP_ID`.
+Rotas: `/interacoes` (o Discord chama), `/instalar` (registra os comandos), `/atualizar` (testa o relógio).
 Teste: `npm test`.

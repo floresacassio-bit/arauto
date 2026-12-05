@@ -1,6 +1,9 @@
 // Arauto ALᴿᴾ: renomeia um canal de voz do Discord com a data do RP, a cada 30 minutos reais.
 // Roda como tarefa agendada (cron) da Cloudflare. Segredos (nunca no código): DISCORD_BOT_TOKEN e CANAL_RELOGIO_ID.
 import { estado, fmtRP } from './tempo.js';
+import { trataInteracao } from './interacoes.js';
+import { criaApi, erroTxt } from './discord.js';
+import { COMANDOS } from './comandos.js';
 
 const API = 'https://discord.com/api/v10';
 const EMOJI = '⏳';   // emoji do nome do canal: troque aqui, se quiser outro
@@ -36,8 +39,23 @@ let ultimaForca = 0;
 export default {
   // Cron: roda em :00 e :30 (ver wrangler.jsonc). Usa o horário agendado, que é exatamente a virada da meia hora.
   async scheduled(ev, env, ctx) { ctx.waitUntil(atualizaCanal(env, ev.scheduledTime).then(r => console.log('canal:', r.nome, r.mudou ? '(atualizado)' : '(já estava certo)')).catch(e => console.error('arauto', e.message))); },
-  async fetch(req, env) {
+  async fetch(req, env, ctx) {
     const url = new URL(req.url), txt = t => new Response(t + '\n', { headers: { 'content-type': 'text/plain; charset=utf-8' } });
+    // Endereço que o Discord chama quando alguém usa os comandos (cadastre em "Interactions Endpoint URL" no portal do Discord)
+    if (url.pathname === '/interacoes' && req.method === 'POST') return trataInteracao(req, env, ctx);
+    // /instalar: registra os comandos de clique direito no servidor (abra uma vez, e de novo só se os comandos mudarem)
+    if (url.pathname === '/instalar') {
+      if (Date.now() - ultimaForca < 20e3) return txt('Aguarde alguns segundos e tente de novo.');
+      ultimaForca = Date.now();
+      try {
+        if (!env.DISCORD_BOT_TOKEN || !env.CANAL_RELOGIO_ID || !env.DISCORD_APP_ID) throw new Error('Faltam DISCORD_BOT_TOKEN, CANAL_RELOGIO_ID e/ou DISCORD_APP_ID');
+        const api = criaApi(env), canal = await api('GET', '/channels/' + env.CANAL_RELOGIO_ID);
+        if (!canal.ok || !canal.json.guild_id) throw new Error('Não achei o servidor pelo canal do relógio: ' + erroTxt(canal));
+        const r = await api('PUT', `/applications/${env.DISCORD_APP_ID}/guilds/${canal.json.guild_id}/commands`, COMANDOS);
+        if (!r.ok) throw new Error('O Discord recusou os comandos: ' + erroTxt(r) + (r.status === 403 || r.status === 404 ? ' (convide o bot de novo com o link que inclui "applications.commands")' : ''));
+        return txt('OK: comandos registrados no servidor: ' + COMANDOS.map(c => c.name).join(', '));
+      } catch (e) { return txt('ERRO: ' + e.message); }
+    }
     // /atualizar: faz agora a mesma troca do cron e mostra o resultado (ou o motivo do erro). Seguro: só põe o nome certo; no máximo 1 vez a cada 20 s.
     if (url.pathname === '/atualizar') {
       if (Date.now() - ultimaForca < 20e3) return txt('Aguarde alguns segundos e tente de novo.');
