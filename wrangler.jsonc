@@ -1,0 +1,8 @@
+{
+  // O "name" precisa ser IGUAL ao nome do projeto criado no painel da Cloudflare.
+  "name": "arauto-alrp",
+  "main": "src/index.js",
+  "compatibility_date": "2026-11-01",
+  // Roda nos minutos 0 e 30 de toda hora (UTC e Brasília têm os mesmos minutos)
+  "triggers": { "crons": ["0,30 * * * *"] }
+}

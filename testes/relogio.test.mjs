@@ -1,0 +1,16 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { nomeDoCanal, atualizaCanal } from '../src/index.js';
+
+const t = s => Date.parse(s + '-03:00');
+test('nome do canal: data normal', () => assert.equal(nomeDoCanal(t('2026-12-05T13:15:56')), '⏳・06/11/2005'));
+test('nome do canal: pausa', () => assert.equal(nomeDoCanal(t('2026-11-15T10:00:00')), '⏸・Tempo parado'));
+test('nome do canal: recesso', () => assert.match(nomeDoCanal(t('2026-12-24T10:00:00')), /\(recesso\)$/));
+test('nome cabe no limite do Discord (100)', () => assert.ok(nomeDoCanal(t('2026-12-05T13:00:00')).length <= 100));
+
+const simula = (nomeAtual, log) => async (url, op = {}) => { log.push([op.method || 'GET', url, op.body]); return op.method === 'PATCH' ? new Response('{}', { status: 200 }) : new Response(JSON.stringify({ name: nomeAtual }), { status: 200 }); };
+const env = { DISCORD_BOT_TOKEN: 'x', CANAL_RELOGIO_ID: '123' };
+test('troca o nome quando mudou', async () => { const log = []; const r = await atualizaCanal(env, t('2026-12-05T13:30:00'), simula('⏳ antigo', log)); assert.equal(r.mudou, true); assert.equal(log[1][0], 'PATCH'); assert.deepEqual(JSON.parse(log[1][2]), { name: r.nome }); });
+test('não chama o Discord de novo quando já está certo', async () => { const log = []; const n = nomeDoCanal(t('2026-12-05T13:30:00')); const r = await atualizaCanal(env, t('2026-12-05T13:30:00'), simula(n, log)); assert.equal(r.mudou, false); assert.equal(log.length, 1); });
+test('erro claro sem segredos', async () => assert.rejects(() => atualizaCanal({}, 0, async () => {}), /Faltam os segredos/));
+test('erro do Discord vira exceção', async () => assert.rejects(() => atualizaCanal(env, 0, async () => new Response('Missing Access', { status: 403 })), /403/));

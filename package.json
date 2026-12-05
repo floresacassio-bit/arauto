@@ -1,0 +1,1 @@
+{ "name": "arauto-alrp", "private": true, "type": "module", "scripts": { "test": "node --test testes/relogio.test.mjs" } }
