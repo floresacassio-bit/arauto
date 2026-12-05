@@ -25,9 +25,26 @@ export async function atualizaCanal(env, ms, f = fetch) {
   return { mudou: true, nome };
 }
 
+// Traduz o erro do Discord para uma dica em português
+const dica = msg => /\b401\b/.test(msg) ? 'O token do bot está errado ou foi refeito. Crie o segredo DISCORD_BOT_TOKEN de novo com o token atual.'
+  : /\b404\b/.test(msg) ? 'O Discord não achou esse canal. Confira o CANAL_RELOGIO_ID (ID do canal de voz) e se o bot está no servidor.'
+  : /\b403\b/.test(msg) ? 'O bot não tem permissão nesse canal. Dê ao cargo do bot "Ver canal" e "Gerenciar canais" no canal (e na categoria dele, se houver).'
+  : /\b429\b/.test(msg) ? 'O Discord limitou as trocas de nome. Tente de novo em alguns minutos.'
+  : /Faltam os segredos/.test(msg) ? 'Falta o DISCORD_BOT_TOKEN ou o CANAL_RELOGIO_ID nas variáveis do projeto.' : '';
+
+let ultimaForca = 0;
 export default {
   // Cron: roda em :00 e :30 (ver wrangler.jsonc). Usa o horário agendado, que é exatamente a virada da meia hora.
   async scheduled(ev, env, ctx) { ctx.waitUntil(atualizaCanal(env, ev.scheduledTime).then(r => console.log('canal:', r.nome, r.mudou ? '(atualizado)' : '(já estava certo)')).catch(e => console.error('arauto', e.message))); },
-  // Página de teste: só diz que está vivo e qual seria o nome agora. Não mexe no Discord e não mostra segredos.
-  async fetch() { return new Response('Arauto ALRP no ar.\nNome do canal agora: ' + nomeDoCanal(Date.now()) + '\n', { headers: { 'content-type': 'text/plain; charset=utf-8' } }); },
+  async fetch(req, env) {
+    const url = new URL(req.url), txt = t => new Response(t + '\n', { headers: { 'content-type': 'text/plain; charset=utf-8' } });
+    // /atualizar: faz agora a mesma troca do cron e mostra o resultado (ou o motivo do erro). Seguro: só põe o nome certo; no máximo 1 vez a cada 20 s.
+    if (url.pathname === '/atualizar') {
+      if (Date.now() - ultimaForca < 20e3) return txt('Aguarde alguns segundos e tente de novo.');
+      ultimaForca = Date.now();
+      try { const r = await atualizaCanal(env, Date.now()); return txt(r.mudou ? 'OK: o canal foi renomeado para ' + r.nome : 'OK: o canal já estava com o nome certo (' + r.nome + ')'); }
+      catch (e) { return txt('ERRO: ' + e.message + '\n\nO que fazer: ' + (dica(e.message) || 'me mande este texto.')); }
+    }
+    return txt('Arauto ALRP no ar.\nNome do canal agora: ' + nomeDoCanal(Date.now()) + '\nPara testar a troca agora: /atualizar');
+  },
 };
