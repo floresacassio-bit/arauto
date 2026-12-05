@@ -17,3 +17,6 @@ export const CARGOS_ADMIN = {
 export const CARGOS_PRESERVADOS_EXTRA = [];
 
 export const EMOJI_OK = '✅';
+
+// Aviso público no canal ("@fulano teve o registro aprovado"). false = só você vê a confirmação; a ficha continua recebendo o ✅.
+export const AVISO_PUBLICO = false;

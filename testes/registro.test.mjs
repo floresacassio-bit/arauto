@@ -36,7 +36,7 @@ const assinado = async (obj, chaveErrada = false) => {
   const corpo = JSON.stringify(obj), carimbo = '1700000000', sig = new Uint8Array(await webcrypto.subtle.sign({ name: 'Ed25519' }, par.privateKey, ENC.encode(carimbo + corpo)));
   return new Request('https://x/interacoes', { method: 'POST', body: corpo, headers: { 'x-signature-ed25519': chaveErrada ? '00'.repeat(64) : hex(sig), 'x-signature-timestamp': carimbo } });
 };
-const roda = async (obj, d, extra = {}) => { const pend = []; const r = await trataInteracao(await assinado(obj), { ...env, ...extra }, { waitUntil: p => pend.push(p) }, d.f); const corpo = await r.json(); await Promise.all(pend); return { status: r.status, corpo }; };
+const roda = async (obj, d, extra = { AVISO_PUBLICO: 'true' }) => { const pend = []; const r = await trataInteracao(await assinado(obj), { ...env, ...extra }, { waitUntil: p => pend.push(p) }, d.f); const corpo = await r.json(); await Promise.all(pend); return { status: r.status, corpo }; };
 const staff = { roles: [MOD], nick: 'Mod', user: { id: 'M1', username: 'mod' } };
 const base = { application_id: 'BOT', token: 'T', guild_id: 'G', channel_id: 'C1', member: staff };
 const clique = (nome, autor = { id: 'U1', username: 'fulano', global_name: 'Fulano' }) => ({ ...base, type: 2, data: { type: 3, name: nome, target_id: 'M9', resolved: { messages: { M9: { id: 'M9', author: autor } }, members: { U1: { nick: 'Fulaninho' } } } } });
@@ -92,4 +92,9 @@ test('Trocar personagem: se não conseguir zerar o apelido, avisa mas conclui', 
   const d = discord({ roles: [J1], falha: (m, p) => m === 'PATCH' && /members\/U1$/.test(p) && false }); 
   const f0 = d.f; d.f = async (u, o = {}) => (o.body && JSON.parse(o.body).nick === null && o.method === 'PATCH' && !/webhooks/.test(u)) ? new Response(JSON.stringify({ message: 'Missing Permissions' }), { status: 403 }) : f0(u, o);
   await roda(clique('Trocar personagem'), d); assert.match(d.st.orig, /⚠️ .*apelido/); assert.ok(d.st.msg);
+});
+test('Por padrão não publica aviso no canal, mas reage com ✅ e confirma só para quem usou', async () => {
+  const d = discord(); await roda(envio('Fulano'), d, {});
+  assert.equal(d.st.msg, null); assert.equal(d.st.reacao, '✅'); assert.match(d.st.orig, /^✅ Registro concluído/);
+  const e = discord({ roles: [J1] }); await roda(clique('Trocar personagem'), e, {}); assert.equal(e.st.msg, null); assert.equal(e.st.reacao, '✅');
 });
