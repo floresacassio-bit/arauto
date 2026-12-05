@@ -9,6 +9,6 @@ Bot do servidor do ALRP. Primeira função: renomear um canal de voz com a data 
 - `src/dados.js`  o que muda todo mês: pausas, recessos, anos fora do padrão
 - `wrangler.jsonc` configuração e horário da tarefa (minutos 0 e 30)
 
-Segredos (só na Cloudflare, nunca neste repositório): `DISCORD_BOT_TOKEN` e `DISCORD_PUBLIC_KEY`. Variáveis: `CANAL_RELOGIO_ID`, `DISCORD_APP_ID`.
+Segredo (só na Cloudflare, nunca neste repositório): `DISCORD_BOT_TOKEN`. Variáveis (públicas, no `wrangler.jsonc`): `CANAL_RELOGIO_ID`, `DISCORD_APP_ID`, `DISCORD_PUBLIC_KEY`.
 Rotas: `/interacoes` (o Discord chama), `/instalar` (registra os comandos), `/atualizar` (testa o relógio).
 Teste: `npm test`.
