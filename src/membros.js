@@ -26,9 +26,10 @@ export const textoTroca = id => `🔁 | TROCA DE PERSONAGEM APROVADA
 -# Dúvidas: canal de suporte.`;
 
 // Reage com ✅ na ficha e publica o aviso (respondendo à ficha, com menção para a pessoa ser notificada)
-async function marcaEAvisa(api, { canalId, msgId, alvoId, texto }, avisos) {
+async function marcaEAvisa(api, { canalId, msgId, alvoId, texto, publico }, avisos) {
   const re = await api('PUT', `/channels/${canalId}/messages/${msgId}/reactions/${encodeURIComponent(EMOJI_OK)}/@me`);
   if (!re.ok) avisos.push(`Não consegui reagir com ${EMOJI_OK} na ficha (${erroTxt(re)}). O bot precisa de "Adicionar reações" e "Ler histórico de mensagens" nesse canal.`);
+  if (!publico) return;
   const pub = await api('POST', `/channels/${canalId}/messages`, { content: texto, allowed_mentions: { users: [alvoId] }, message_reference: { message_id: msgId, fail_if_not_exists: false } });
   if (!pub.ok) avisos.push(`Não consegui publicar o aviso no canal (${erroTxt(pub)}). O bot precisa de "Enviar mensagens" nesse canal.`);
 }
@@ -36,7 +37,7 @@ async function marcaEAvisa(api, { canalId, msgId, alvoId, texto }, avisos) {
 const dicaHierarquia = r => r.status === 403 ? ' Confira se o cargo do ALRP Bot está ACIMA dos cargos que ele mexe (Configurações do servidor → Cargos) e se tem "Gerenciar cargos".' : '';
 
 // REGISTRO: tira "Novos Membros", dá "Cidadania Brasileira", muda o apelido, reage na ficha e avisa.
-export async function registrar(api, { guildId, canalId, msgId, alvoId, apelido, porNome }) {
+export async function registrar(api, { guildId, canalId, msgId, alvoId, apelido, porNome, publico }) {
   const avisos = [], razao = `Registro aprovado por ${porNome}`, base = `/guilds/${guildId}/members/${alvoId}`;
   const m = await api('GET', base);
   if (!m.ok) return { ok: false, erro: m.status === 404 ? 'Essa pessoa não está mais no servidor.' : `Não consegui ler o membro (${erroTxt(m)}).` };
@@ -49,12 +50,12 @@ export async function registrar(api, { guildId, canalId, msgId, alvoId, apelido,
   } else avisos.push('A pessoa já não tinha o cargo Novos Membros.');
   const nome = await api('PATCH', base, { nick: apelido }, razao);
   if (!nome.ok) avisos.push(`Não consegui mudar o apelido (${erroTxt(nome)}). Quem tem cargo acima do bot, ou é dono do servidor, precisa mudar à mão.`);
-  await marcaEAvisa(api, { canalId, msgId, alvoId, texto: textoRegistro(alvoId, apelido) }, avisos);
+  await marcaEAvisa(api, { canalId, msgId, alvoId, texto: textoRegistro(alvoId, apelido), publico }, avisos);
   return { ok: true, avisos, resumo: `Registro concluído: <@${alvoId}> agora é "${apelido}" e tem a Cidadania Brasileira.` };
 }
 
 // TROCA DE PERSONAGEM: tira todos os cargos (menos administrativos, de plataforma e acima do bot), zera o apelido e devolve "Novos Membros".
-export async function trocarPersonagem(api, { guildId, canalId, msgId, alvoId, botId, porNome }) {
+export async function trocarPersonagem(api, { guildId, canalId, msgId, alvoId, botId, porNome, publico }) {
   const avisos = [], razao = `Troca de personagem aprovada por ${porNome}`, base = `/guilds/${guildId}/members/${alvoId}`;
   const [m, cargos, bot] = await Promise.all([api('GET', base), api('GET', `/guilds/${guildId}/roles`), api('GET', `/guilds/${guildId}/members/${botId}`)]);
   if (!m.ok) return { ok: false, erro: m.status === 404 ? 'Essa pessoa não está mais no servidor.' : `Não consegui ler o membro (${erroTxt(m)}).` };
@@ -72,7 +73,7 @@ export async function trocarPersonagem(api, { guildId, canalId, msgId, alvoId, b
   if (!troca.ok) return { ok: false, erro: `Não consegui trocar os cargos (${erroTxt(troca)}).${dicaHierarquia(troca)}` };
   const nome = await api('PATCH', base, { nick: null }, razao);
   if (!nome.ok) avisos.push(`Não consegui zerar o apelido (${erroTxt(nome)}). Quem tem cargo acima do bot, ou é dono do servidor, precisa mudar à mão.`);
-  await marcaEAvisa(api, { canalId, msgId, alvoId, texto: textoTroca(alvoId) }, avisos);
+  await marcaEAvisa(api, { canalId, msgId, alvoId, texto: textoTroca(alvoId), publico }, avisos);
   const ficou = manter.filter(id => id !== CARGOS.NOVOS_MEMBROS).map(nomes);
   return { ok: true, avisos, resumo: `Troca concluída para <@${alvoId}>.\nCargos retirados: ${removidos.length ? removidos.map(nomes).join(', ') : 'nenhum'}.\nCargos mantidos: ${ficou.length ? ficou.join(', ') : 'nenhum'}. Voltou a ter Novos Membros.` };
 }
