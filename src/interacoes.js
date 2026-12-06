@@ -1,7 +1,7 @@
-// Recebe as interações do Discord (cliques nos comandos "Apps → Registrar jogador" e "Apps → Trocar personagem").
+// Recebe as interações do Discord (cliques nos comandos "Apps → Registrar jogador", "Trocar personagem" e "Alterar apelido").
 import { assinaturaValida, criaApi } from './discord.js';
 import { AVISO_PUBLICO } from './config.js';
-import { podeUsar, registrar, trocarPersonagem } from './membros.js';
+import { podeUsar, registrar, trocarPersonagem, alterarApelido } from './membros.js';
 
 const json = o => new Response(JSON.stringify(o), { headers: { 'content-type': 'application/json' } });
 const so_voce = content => json({ type: 4, data: { content, flags: 64 } });   // resposta que só quem clicou vê
@@ -33,6 +33,17 @@ export async function trataInteracao(req, env, ctx, f = fetch) {
       return json({ type: 9, data: { custom_id: `reg:${i.channel_id}:${msg.id}:${alvoId}`, title: 'Registrar jogador', components: [{ type: 1, components: [{ type: 4, custom_id: 'apelido', label: 'Apelido (nome no servidor)', style: 1, min_length: 1, max_length: 32, required: true, value: sugestao || undefined, placeholder: 'Ex.: Fulano de Tal' }] }] } });
     }
     if (i.data.name === 'Trocar personagem') return tarefa(() => trocarPersonagem(api, { guildId: i.guild_id, canalId: i.channel_id, msgId: msg.id, alvoId, botId: i.application_id, porNome, publico }));
+  }
+  if (i.type === 2 && i.data.type === 2) {                                 // clique direito numa pessoa
+    const alvoId = i.data.target_id, u = i.data.resolved && i.data.resolved.users && i.data.resolved.users[alvoId], m = i.data.resolved && i.data.resolved.members && i.data.resolved.members[alvoId];
+    if (!u) return so_voce('Não consegui ler a pessoa escolhida.');
+    if (i.data.name === 'Alterar apelido') return json({ type: 9, data: { custom_id: `apl:${alvoId}`, title: 'Alterar apelido', components: [{ type: 1, components: [{ type: 4, custom_id: 'apelido', label: 'Novo apelido (vazio = nome padrão)', style: 1, min_length: 0, max_length: 32, required: false, value: (m && m.nick) || undefined, placeholder: 'Ex.: Fulano de Tal' }] }] } });
+  }
+  if (i.type === 5 && String(i.data.custom_id).startsWith('apl:')) {      // o administrador digitou o novo apelido (ou deixou vazio)
+    const alvoId = i.data.custom_id.slice(4);
+    const apelido = String(((i.data.components || [])[0]?.components || [])[0]?.value || '').replace(/\s+/g, ' ').trim();
+    if (apelido.length > 32) return so_voce('O apelido pode ter no máximo 32 caracteres.');
+    return tarefa(() => alterarApelido(api, { guildId: i.guild_id, alvoId, apelido, porNome: nomeDe(i) }));
   }
   if (i.type === 5 && String(i.data.custom_id).startsWith('reg:')) {      // o administrador digitou o apelido
     const [, canalId, msgId, alvoId] = i.data.custom_id.split(':');

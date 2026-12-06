@@ -77,3 +77,15 @@ export async function trocarPersonagem(api, { guildId, canalId, msgId, alvoId, b
   const ficou = manter.filter(id => id !== CARGOS.NOVOS_MEMBROS).map(nomes);
   return { ok: true, avisos, resumo: `Troca concluída para <@${alvoId}>.\nCargos retirados: ${removidos.length ? removidos.map(nomes).join(', ') : 'nenhum'}.\nCargos mantidos: ${ficou.length ? ficou.join(', ') : 'nenhum'}. Voltou a ter Novos Membros.` };
 }
+
+// ALTERAR APELIDO: muda (ou limpa, se vier null) o apelido de qualquer membro, sem mexer em cargos.
+export async function alterarApelido(api, { guildId, alvoId, apelido, porNome }) {
+  const base = `/guilds/${guildId}/members/${alvoId}`, razao = `Apelido alterado por ${porNome}`;
+  const m = await api('GET', base);
+  if (!m.ok) return { ok: false, erro: m.status === 404 ? 'Essa pessoa não está no servidor.' : `Não consegui ler o membro (${erroTxt(m)}).` };
+  const antes = m.json.nick || (m.json.user && (m.json.user.global_name || m.json.user.username)) || 'sem apelido';
+  if ((m.json.nick || null) === (apelido || null)) return { ok: true, avisos: [], resumo: `<@${alvoId}> já estava com ${apelido ? `o apelido "${apelido}"` : 'o nome padrão'}. Nada mudou.` };
+  const r = await api('PATCH', base, { nick: apelido || null }, razao);
+  if (!r.ok) return { ok: false, erro: `Não consegui mudar o apelido (${erroTxt(r)}).${r.status === 403 ? ' O Discord não deixa o bot mudar o apelido do dono do servidor nem de quem tem cargo acima do cargo do ALRP Bot (suba o cargo do bot em Configurações do servidor → Cargos), e o bot precisa da permissão "Gerenciar apelidos".' : ''}` };
+  return { ok: true, avisos: [], resumo: apelido ? `Apelido de <@${alvoId}> alterado: "${antes}" → "${apelido}".` : `<@${alvoId}> voltou ao nome padrão (era "${antes}").` };
+}

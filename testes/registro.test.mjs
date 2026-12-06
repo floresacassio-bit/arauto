@@ -98,3 +98,29 @@ test('Por padrão não publica aviso no canal, mas reage com ✅ e confirma só 
   assert.equal(d.st.msg, null); assert.equal(d.st.reacao, '✅'); assert.match(d.st.orig, /^✅ Registro concluído/);
   const e = discord({ roles: [J1] }); await roda(clique('Trocar personagem'), e, {}); assert.equal(e.st.msg, null); assert.equal(e.st.reacao, '✅');
 });
+
+const pessoa = (nome = 'Alterar apelido', nick = 'Antigo') => ({ ...base, type: 2, data: { type: 2, name: nome, target_id: 'U1', resolved: { users: { U1: { id: 'U1', username: 'fulano' } }, members: { U1: { nick } } } } });
+const envioApl = apelido => ({ ...base, type: 5, data: { custom_id: 'apl:U1', components: [{ type: 1, components: [{ type: 4, custom_id: 'apelido', value: apelido }] }] } });
+test('Alterar apelido: abre o modal com o apelido atual e aceita vazio', async () => {
+  const r = await roda(pessoa(), discord()), c = r.corpo.data.components[0].components[0];
+  assert.equal(r.corpo.type, 9); assert.equal(r.corpo.data.custom_id, 'apl:U1'); assert.equal(c.value, 'Antigo'); assert.equal(c.required, false); assert.equal(c.min_length, 0);
+});
+test('Alterar apelido: muda o apelido de qualquer membro e não mexe em cargos nem publica nada', async () => {
+  const d = discord({ roles: [J1, J2] }), r = await roda(envioApl('  Novo   Nome '), d);
+  assert.equal(r.corpo.type, 5); assert.equal(d.st.nick, 'Novo Nome'); assert.deepEqual(d.st.roles, [J1, J2]);
+  assert.equal(d.st.msg, null); assert.equal(d.st.reacao, null); assert.match(d.st.orig, /^✅ Apelido de <@U1> alterado: "Antigo" → "Novo Nome"/);
+});
+test('Alterar apelido: vazio volta ao nome padrão', async () => {
+  const d = discord(); await roda(envioApl('   '), d); assert.equal(d.st.nick, null); assert.match(d.st.orig, /voltou ao nome padrão \(era "Antigo"\)/);
+});
+test('Alterar apelido: igual ao atual não chama o Discord para mudar', async () => {
+  const d = discord(); await roda(envioApl('Antigo'), d); assert.match(d.st.orig, /Nada mudou/); assert.ok(!d.st.chamadas.some(([m, p]) => m === 'PATCH' && /members\/U1$/.test(p)));
+});
+test('Alterar apelido: apelido grande demais é recusado; quem não é da administração não usa', async () => {
+  assert.match((await roda(envioApl('x'.repeat(33)), discord())).corpo.data.content, /32 caracteres/);
+  const d = discord(), r = await roda({ ...pessoa(), member: { roles: ['qualquer'], user: { id: 'X' } } }, d); assert.match(r.corpo.data.content, /não tem permissão/);
+});
+test('Alterar apelido: sem permissão no Discord explica o motivo; membro que saiu é tratado', async () => {
+  const d = discord({ falha: (m, p) => m === 'PATCH' && /members\/U1$/.test(p) }); await roda(envioApl('X'), d); assert.match(d.st.orig, /^❌ .*dono do servidor.*Gerenciar apelidos/);
+  const e = discord({ sumiu: true }); await roda(envioApl('X'), e); assert.match(e.st.orig, /não está no servidor/);
+});
