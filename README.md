@@ -13,5 +13,6 @@ Segredo (só na Cloudflare, nunca neste repositório): `DISCORD_BOT_TOKEN`. Vari
 Aviso no canal: desligado por padrão (só o administrador vê a confirmação; a ficha recebe ✅). Para ligar, variável `AVISO_PUBLICO` = `true` na Cloudflare.
 Canal do ano (`src/ano.js`): variável `CANAL_ANO_ID`; o canal vira `🪪・registro-AAAA` quando o ano do RP muda.
 Alterar apelido: clique direito numa pessoa → Apps → "Alterar apelido" (qualquer membro; vazio = volta ao nome padrão). Reabra `/instalar` depois de mesclar para registrar o comando novo.
+Lista de cidadãos: `/cidadaos` (opção `publico`) mostra quem tem o cargo Cidadania Brasileira, com nome no servidor e menção, em páginas. Exige "Server Members Intent" ligado no Developer Portal.
 Rotas: `/interacoes` (o Discord chama), `/instalar` (registra os comandos), `/atualizar` (testa o relógio).
 Teste: `npm test`.

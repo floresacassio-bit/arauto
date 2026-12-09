@@ -2,6 +2,7 @@
 import { assinaturaValida, criaApi } from './discord.js';
 import { AVISO_PUBLICO } from './config.js';
 import { podeUsar, registrar, trocarPersonagem, alterarApelido } from './membros.js';
+import { listaCidadaos, montaPagina } from './cidadania.js';
 
 const json = o => new Response(JSON.stringify(o), { headers: { 'content-type': 'application/json' } });
 const so_voce = content => json({ type: 4, data: { content, flags: 64 } });   // resposta que só quem clicou vê
@@ -10,6 +11,12 @@ const nomeDe = i => (i.member && (i.member.nick || (i.member.user && (i.member.u
 // Edita a resposta "só para você" depois que o trabalho termina (a resposta inicial precisa sair em menos de 3 segundos)
 async function responde(f, i, texto) {
   await f(`https://discord.com/api/v10/webhooks/${i.application_id}/${i.token}/messages/@original`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ content: texto.slice(0, 1900) }) });
+}
+// Mostra (ou troca) a página da lista de cidadãos na resposta original
+async function mostraLista(f, api, i, pagina) {
+  const r = await listaCidadaos(api, i.guild_id);
+  const corpo = r.ok ? montaPagina(r.lista, pagina) : { content: '❌ ' + r.erro, components: [] };
+  await f(`https://discord.com/api/v10/webhooks/${i.application_id}/${i.token}/messages/@original`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo) });
 }
 const fim = (r) => r.ok ? ['✅ ' + r.resumo, ...r.avisos.map(a => '⚠️ ' + a)].join('\n') : '❌ ' + r.erro;
 
@@ -23,6 +30,17 @@ export async function trataInteracao(req, env, ctx, f = fetch) {
   const api = criaApi(env, f), publico = env.AVISO_PUBLICO ? String(env.AVISO_PUBLICO) === 'true' : AVISO_PUBLICO;
   const tarefa = (fn) => { ctx.waitUntil(fn().then(r => responde(f, i, fim(r))).catch(e => { console.error('arauto', e && e.message); return responde(f, i, '❌ Erro inesperado. Tente de novo; se repetir, avise o responsável pelo bot.'); })); return json({ type: 5, data: { flags: 64 } }); };
 
+  if (i.type === 2 && i.data.type === 1 && i.data.name === 'cidadaos') {   // /cidadaos
+    const publico = !!((i.data.options || []).find(o => o.name === 'publico') || {}).value;
+    ctx.waitUntil(mostraLista(f, api, i, 0).catch(e => console.error('arauto', e && e.message)));
+    return json({ type: 5, data: { flags: publico ? 0 : 64 } });
+  }
+  if (i.type === 3 && String(i.data.custom_id).startsWith('cid:')) {      // botões ◀ ▶ da lista
+    const pg = parseInt(String(i.data.custom_id).slice(4), 10);
+    if (!Number.isFinite(pg)) return json({ type: 6 });
+    ctx.waitUntil(mostraLista(f, api, i, pg).catch(e => console.error('arauto', e && e.message)));
+    return json({ type: 6 });
+  }
   if (i.type === 2 && i.data.type === 3) {                                 // clique direito numa mensagem
     const msg = i.data.resolved && i.data.resolved.messages && i.data.resolved.messages[i.data.target_id];
     if (!msg || !msg.author) return so_voce('Não consegui ler a mensagem escolhida.');
