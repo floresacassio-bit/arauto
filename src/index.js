@@ -1,6 +1,7 @@
 // Arauto ALᴿᴾ: renomeia um canal de voz do Discord com a data do RP, a cada 30 minutos reais.
 // Roda como tarefa agendada (cron) da Cloudflare. Segredos (nunca no código): DISCORD_BOT_TOKEN e CANAL_RELOGIO_ID.
 import { estado, fmtRP } from './tempo.js';
+import { lerPausa } from './pausa.js';
 import { trataInteracao } from './interacoes.js';
 import { criaApi, erroTxt } from './discord.js';
 import { COMANDOS } from './comandos.js';
@@ -10,8 +11,10 @@ const API = 'https://discord.com/api/v10';
 const EMOJI = '⏳';   // emoji do nome do canal: troque aqui, se quiser outro
 
 // Nome do canal para um instante. Canal de voz aceita barra, emoji e maiúsculas (canal de texto não aceitaria).
-export const nomeDoCanal = ms => {
-  const e = estado(ms);
+// `env` (opcional) traz a pausa manual (PAUSED / FROZEN_AT / RESUMED_AT, ver pausa.js); sem ela vale só a regra de sempre.
+export const nomeDoCanal = (ms, env) => {
+  const e = estado(ms, lerPausa(env));
+  if (e.tipo === 'congelado') return '⏸・' + fmtRP(e.data);
   if (e.tipo === 'normal') return EMOJI + '・' + fmtRP(e.data);
   if (e.tipo === 'recesso') return EMOJI + '・' + fmtRP(e.data) + ' (recesso)';
   return '⏸・Tempo parado';
@@ -20,7 +23,7 @@ export const nomeDoCanal = ms => {
 export async function atualizaCanal(env, ms, f = fetch) {
   if (!env.DISCORD_BOT_TOKEN || !env.CANAL_RELOGIO_ID) throw new Error('Faltam os segredos DISCORD_BOT_TOKEN e/ou CANAL_RELOGIO_ID');
   const url = `${API}/channels/${encodeURIComponent(env.CANAL_RELOGIO_ID)}`, cab = { Authorization: 'Bot ' + env.DISCORD_BOT_TOKEN, 'Content-Type': 'application/json', 'User-Agent': 'ArautoALRP (alrp, 1.0)' };
-  const nome = nomeDoCanal(ms);
+  const nome = nomeDoCanal(ms, env);
   const atual = await f(url, { headers: cab });
   if (!atual.ok) throw new Error('Discord recusou a leitura do canal: ' + atual.status + ' ' + (await atual.text()).slice(0, 200));
   if ((await atual.json()).name === nome) return { mudou: false, nome };   // já está certo: não gasta o limite do Discord
@@ -34,6 +37,7 @@ const dica = msg => /\b401\b/.test(msg) ? 'O token do bot está errado ou foi re
   : /\b404\b/.test(msg) ? 'O Discord não achou esse canal. Confira o CANAL_RELOGIO_ID (ID do canal de voz) e se o bot está no servidor.'
   : /\b403\b/.test(msg) ? 'O bot não tem permissão nesse canal. Dê ao cargo do bot "Ver canal" e "Gerenciar canais" no canal (e na categoria dele, se houver).'
   : /\b429\b/.test(msg) ? 'O Discord limitou as trocas de nome. Tente de novo em alguns minutos.'
+  : /Pausa mal configurada|FROZEN_AT|RESUMED_AT/.test(msg) ? 'Confira PAUSED / FROZEN_AT / RESUMED_AT em wrangler.jsonc (veja o README, seção "Pausa / recesso").'
   : /Faltam os segredos/.test(msg) ? 'Falta o DISCORD_BOT_TOKEN ou o CANAL_RELOGIO_ID nas variáveis do projeto.' : '';
 
 let ultimaForca = 0;
@@ -71,6 +75,7 @@ export default {
       catch (e) { saida.push('ERRO no canal do ano: ' + e.message + '\nO que fazer: ' + (dica(e.message) || 'me mande este texto.')); }
       return txt(saida.join('\n\n'));
     }
-    return txt('Arauto ALRP no ar.\nNome do canal agora: ' + nomeDoCanal(Date.now()) + '\nNome do canal do ano agora: ' + (nomeDoCanalAno(Date.now()) || '(tempo parado)') + '\nPara testar a troca agora: /atualizar');
+    let n1, n2; try { n1 = nomeDoCanal(Date.now(), env); n2 = nomeDoCanalAno(Date.now(), env) || '(tempo parado)'; } catch (e) { n1 = n2 = 'ERRO na configuração da pausa: ' + e.message; }
+    return txt('Arauto ALRP no ar.\nNome do canal agora: ' + n1 + '\nNome do canal do ano agora: ' + n2 + '\nPara testar a troca agora: /atualizar');
   },
 };
