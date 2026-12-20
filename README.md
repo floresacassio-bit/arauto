@@ -16,3 +16,19 @@ Alterar apelido: clique direito numa pessoa → Apps → "Alterar apelido" (qual
 Lista de cidadãos: `/cidadaos` (opção `publico`) mostra quem tem o cargo Cidadania Brasileira, com nome no servidor e menção, em páginas. Exige "Server Members Intent" ligado no Developer Portal.
 Rotas: `/interacoes` (o Discord chama), `/instalar` (registra os comandos), `/atualizar` (testa o relógio).
 Teste: `npm test`.
+
+## Pausa / recesso (congelar e retomar o relógio)
+
+Código em `src/pausa.js` (configuração) e `src/tempo.js` (cálculo); a regra e a Tabela de Tempo (`dados.js`) continuam intactas.
+Variáveis em `wrangler.jsonc` → `vars` (o Cloudflare publica sozinho depois do merge):
+
+| Situação | Variáveis |
+|---|---|
+| **Congelar** | `PAUSED="true"`, `FROZEN_AT="2026-12-09T21:00:00-03:00"` |
+| **Retomar** | `PAUSED="false"`, mantém `FROZEN_AT`, e `RESUMED_AT="aaaa-mm-ddThh:mm:ss-03:00"` (instante em que o RP voltou) |
+| **Sem pausa** | apague `PAUSED`, `FROZEN_AT` e `RESUMED_AT` |
+
+- **Congelado:** a data é sempre a calculada (pela regra de sempre) para `FROZEN_AT`. O canal do relógio vira `⏸・DD/MM/AAAA` e o canal `registro-AAAA` fica no ano congelado. O cron continua rodando, mas só renomeia se o nome mudou (o Discord limita 2 trocas por 10 min).
+- **Retomada:** a partir de `RESUMED_AT` o relógio continua **da data congelada**; todo o tempo real parado (de `FROZEN_AT` até `RESUMED_AT`) é descontado, então a data **não pula** para onde "teria" chegado. Vale `RESUMED_AT` no futuro: fica congelado até lá e volta sozinho. A parte do tempo parado que já cai em `PAUSAS`/`RECESSOS` de `dados.js` não é descontada duas vezes.
+- Configuração incompleta (por exemplo `PAUSED="false"` com `FROZEN_AT` e sem `RESUMED_AT`) gera erro claro em `/atualizar` e **não renomeia nada**.
+- Só uma pausa manual por vez. O site de datas e o PJe usam a mesma regra e **não** leem essas variáveis.

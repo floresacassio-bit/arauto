@@ -15,6 +15,18 @@ export const brasilia = ms => { const d = new Date(ms - 3 * 36e5); return { dia:
 
 const PARADAS = [...PAUSAS, ...RECESSOS].sort((x, y) => (x[0] < y[0] ? -1 : 1)); // dias em que o contador de dias de jogo não anda
 
+// ---- Pausa manual por INSTANTE (ver pausa.js): { de, ate } em ms, ate = Infinity enquanto o RP não retomou. ----
+// Entre `de` e `ate` a data fica congelada na data de `de`. Depois de `ate`, o relógio continua dali:
+// o tempo real parado é descontado, EXCETO a parte que já cairia em PAUSAS/RECESSOS (essa já não contava; não se desconta duas vezes).
+const BRT = 3 * 36e5;
+const descontoMin = (ms, ex) => {
+  if (!ex || !(ms > ex.de)) return 0;
+  const fim = Math.min(ms, ex.ate);
+  let t = fim - ex.de;
+  for (const [a, b] of PARADAS) { const o = Math.min(fim, (dia0(b) + 1) * 864e5 + BRT) - Math.max(ex.de, dia0(a) * 864e5 + BRT); if (o > 0) t -= o; }
+  return Math.floor(t / 6e4);
+};
+
 const emRecesso = dia => { for (const [a, b] of RECESSOS) if (dia >= a && dia <= b) return { de: a, ate: b, retoma: diaStr(dia0(b) + 1) }; return null; };
 
 // Número do dia de jogo (0 = primeiro dia); null se for dia de pausa ou anterior ao início
@@ -29,9 +41,10 @@ const diaDeJogo = dia => {
   return g;
 };
 
-const calcula = (dia, h, m) => {
-  const g = diaDeJogo(dia);
+const calcula = (dia, h, m, desc = 0) => {
+  let g = diaDeJogo(dia);
   if (g === null) return null;
+  if (desc) { const t = g * 1440 + h * 60 + m - desc; if (t < 0) return null; g = Math.floor(t / 1440); h = Math.floor((t % 1440) / 60); m = t % 60; }
   let ano = ANO_INICIAL, resto = g;
   while (resto >= diasDoAno(ano)) { resto -= diasDoAno(ano); ano++; }
   const n = diasDoAno(ano) * 48, k = resto * 48 + h * 2 + (m >= 30 ? 1 : 0);
@@ -42,19 +55,22 @@ const calcula = (dia, h, m) => {
 };
 
 // Data de RP de um instante (ms): { ano, mes, dia, recesso?, retoma? } ou null durante pausas / antes do início
-export const dataRP = ms => {
+// `ex` (opcional) é a pausa manual { de, ate }; sem ela o cálculo é exatamente o de sempre.
+export const dataRP = (ms, ex) => {
   if (!Number.isFinite(ms)) return null;
+  if (ex && ms >= ex.de && ms < ex.ate) { const { dia, h, m } = brasilia(ex.de); return calcula(dia, h, m); }   // congelado na data do instante `de`
   const { dia, h, m } = brasilia(ms), rec = emRecesso(dia);
-  if (rec) { const base = calcula(diaStr(dia0(rec.de) - 1), 23, 30); return base && { ...base, recesso: true, retoma: rec.retoma }; }
-  return calcula(dia, h, m);
+  if (rec) { const ini = dia0(rec.de) * 864e5 + BRT - 30 * 60e3; const base = calcula(diaStr(dia0(rec.de) - 1), 23, 30, descontoMin(ini, ex)); return base && { ...base, recesso: true, retoma: rec.retoma }; }
+  return calcula(dia, h, m, descontoMin(ms, ex));
 };
 
 // Próximo dia real em que o tempo volta a andar, se o instante cair numa pausa ("aaaa-mm-dd"); null se não houver
 const retomaDaPausa = dia => { for (const [a, b] of PAUSAS) if (dia >= a && dia <= b) return diaStr(dia0(b) + 1); return null; };
 
 // O que o site mostra: 'normal' | 'recesso' | 'pausa' | 'antes'
-export const estado = ms => {
-  const r = dataRP(ms), { dia } = brasilia(ms);
+export const estado = (ms, ex) => {
+  const r = dataRP(ms, ex), { dia } = brasilia(ms);
+  if (r && ex && ms >= ex.de && ms < ex.ate) return { tipo: 'congelado', data: r, retoma: Number.isFinite(ex.ate) ? brasilia(ex.ate).dia : null };
   if (r) return r.recesso ? { tipo: 'recesso', data: r, retoma: r.retoma } : { tipo: 'normal', data: r };
   if (dia < INICIO) return { tipo: 'antes', data: null, retoma: INICIO };
   return { tipo: 'pausa', data: null, retoma: retomaDaPausa(dia) };
