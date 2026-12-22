@@ -36,12 +36,12 @@ export function confereIA(entrada, saida) {
 const extraiJson = t => { const a = String(t).indexOf('{'), b = String(t).lastIndexOf('}'); if (a < 0 || b <= a) return null; try { return JSON.parse(String(t).slice(a, b + 1)); } catch { return null; } };
 
 // Pede ao Gemma. Devolve { ok, dados } ou { ok:false, motivo }. `ai` = env.AI (ou um falso, nos testes).
-export async function organizaComIA(ai, entrada, { limiteMs = 40000 } = {}) {
+export async function organizaComIA(ai, entrada, { limiteMs = 15000 } = {}) {   // o Worker só tem ~30 s depois de responder ao Discord: a IA tem 15 s, o resto (PDF e envio) cabe nos outros 15
   if (!ai || typeof ai.run !== 'function') return { ok: false, motivo: 'a IA não está ligada neste bot' };
   const usuario = `Ementa (pode estar vazia): ${entrada.ementa || '(vazia)'}\nFundamento (pode estar vazio): ${entrada.fundamento || '(vazio)'}\nCorpo:\n${entrada.corpo}`;
   try {
     const r = await Promise.race([
-      ai.run(MODELO_IA, { messages: [{ role: 'system', content: SISTEMA }, { role: 'user', content: usuario }], temperature: 0.1, max_completion_tokens: 2000 }),
+      ai.run(MODELO_IA, { messages: [{ role: 'system', content: SISTEMA }, { role: 'user', content: usuario }], temperature: 0.1, max_completion_tokens: 1500 }),
       new Promise((_, no) => setTimeout(() => no(new Error('demorou demais')), limiteMs)),
     ]);
     const txt = (r && r.choices && r.choices[0] && r.choices[0].message && r.choices[0].message.content) || (r && r.response) || (typeof r === 'string' ? r : '');

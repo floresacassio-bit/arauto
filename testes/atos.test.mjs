@@ -58,6 +58,11 @@ test('organizaComIA lê os dois formatos de resposta, com cerca de código, e ig
   assert.equal((await organizaComIA({ run: async () => { throw new Error('limite diário'); } }, entrada)).ok, false);
   assert.equal((await organizaComIA(undefined, entrada)).ok, false);
 });
+test('IA lenta: desiste em tempo e o bot segue sem ela', async () => {
+  const lenta = { run: () => new Promise(ok => setTimeout(() => ok({ response: JSON.stringify(boa) }), 500)) };
+  const t0 = Date.now(), r = await organizaComIA(lenta, entrada, { limiteMs: 50 });
+  assert.equal(r.ok, false); assert.match(r.motivo, /demorou/); assert.ok(Date.now() - t0 < 400);
+});
 test('rascunho: com IA usa a organização dela; se falhar, formata o texto do jogador e avisa', async () => {
   let r = await montaRascunho({ AI: iaFalsa({ response: JSON.stringify(boa) }) }, entrada, true);
   assert.equal(r.usouIA, true); assert.equal(r.ato.ementa, 'Nomeia Fulano para o cargo X.'); assert.ok(r.avisos.some(a => /ementa foi sugerida/.test(a)));
