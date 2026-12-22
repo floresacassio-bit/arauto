@@ -4,7 +4,7 @@ import { webcrypto } from 'node:crypto';
 import { PDFDocument } from 'pdf-lib';
 import { trataInteracao } from '../src/interacoes.js';
 import { COMANDOS } from '../src/comandos.js';
-import { tituloAto, fechoAto, nomeArquivo, artigosDe, fundamento, comVigencia, referendas, proximoNumero, prefixoArt, independencia, republica } from '../src/atos/modelo.js';
+import { numeroEDataManual, numeroEDataTxt, tituloAto, fechoAto, nomeArquivo, artigosDe, fundamento, comVigencia, referendas, proximoNumero, prefixoArt, independencia, republica } from '../src/atos/modelo.js';
 import { confereIA, organizaComIA } from '../src/atos/ia.js';
 import { montaRascunho, podeAto } from '../src/atos/fluxo.js';
 import { geraPdf, montaAto } from '../src/atos/pdf.js';
@@ -117,14 +117,14 @@ test('formulário respeita os limites do Discord (rótulo 45, placeholder 100, t
 });
 test('/decreto abre o formulário; quem não pode recebe recusa só para ele', async () => {
   const d = discord(); let r = await roda({ ...base, type: 2, data: { type: 1, name: 'decreto', options: [] } }, d);
-  assert.equal(r.type, 9); assert.equal(r.data.custom_id, 'ato:form:1'); assert.equal(r.data.components.length, 4);
+  assert.equal(r.type, 9); assert.equal(r.data.custom_id, 'ato:form:1'); assert.equal(r.data.components.length, 5);
   r = await roda({ ...base, member: { roles: ['X'] }, type: 2, data: { type: 1, name: 'decreto' } }, d); assert.equal(r.type, 4); assert.equal(r.data.flags, 64); assert.match(r.data.content, /não tem permissão/);
   r = await roda({ ...base, type: 2, data: { type: 1, name: 'decreto', options: [{ name: 'ia', type: 5, value: false }] } }, d); assert.equal(r.data.custom_id, 'ato:form:0');
 });
 test('formulário enviado → prévia em PDF (número 26, data congelada 20/12/2006) com os 3 botões', async () => {
   const d = discord(); const r = await roda(formEnviado({ ementa: '', fundamento: '', corpo: entrada.corpo, referenda: '' }), d);
   assert.equal(r.type, 5); assert.equal(r.data.flags, 64);
-  const e = d.st.editado; assert.match(e.content, /DECRETO N° 26, DE 20 DE DEZEMBRO DE 2006\./); assert.match(e.content, /<#CATOS>/); assert.deepEqual(e.components[0].components.map(c => c.custom_id), ['ato:pub', 'ato:edit', 'ato:can']);
+  const e = d.st.editado; assert.match(e.content, /DECRETO N° 26, DE 20 DE DEZEMBRO DE 2006\./); assert.match(e.content, /<#CATOS>/); assert.deepEqual(e.components[0].components.map(c => c.custom_id), ['ato:pub', 'ato:edit', 'ato:nd', 'ato:can']);
   assert.deepEqual(Object.keys(e.arq), ['previa_decreto_n2620122006.pdf', 'rascunho.json']);
   const rasc = JSON.parse(e.arq['rascunho.json']); assert.equal(rasc.usouIA, true); assert.equal(rasc.ato.artigos.length, 3);
   assert.equal((await PDFDocument.load(e.arq['previa_decreto_n2620122006.pdf'])).getPageCount(), 2);
@@ -162,4 +162,66 @@ test('Editar reabre o formulário com o que foi digitado; Cancelar não publica 
 });
 test('os outros comandos continuam só para a administração', async () => {
   const d = discord(); const r = await roda({ ...base, type: 2, data: { type: 1, name: 'cidadaos', options: [] } }, d); assert.equal(r.type, 4); assert.match(r.data.content, /administração/);
+});
+
+test('número e data à mão: vários formatos e erros claros', () => {
+  assert.deepEqual(numeroEDataManual('26, 20/12/2006'), { data: { dia: 20, mes: 12, ano: 2006 }, numero: 26 });
+  assert.deepEqual(numeroEDataManual('nº 7 de 1º de março de 2005'), { data: { dia: 1, mes: 3, ano: 2005 }, numero: 7 });
+  assert.deepEqual(numeroEDataManual('12'), { numero: 12 }); assert.deepEqual(numeroEDataManual(''), {});
+  assert.match(numeroEDataManual('31/02/2006').erro, /não existe/); assert.match(numeroEDataManual('abc').erro, /Não entendi/); assert.match(numeroEDataManual('0').erro, /entre 1 e 9999/);
+  assert.equal(numeroEDataTxt({ numero: 5, data: { dia: 3, mes: 2, ano: 2004 } }), '5, 03/02/2004');
+});
+test('formulário com Nº e data: a prévia e a publicação usam o que foi digitado', async () => {
+  const d = discord({ canalMsgs: [{ attachments: [{ filename: 'decreto_n2710122006.pdf' }] }] });
+  await roda(formEnviado({ ementa: 'Nomeia Fulano', fundamento: '', corpo: 'Fica nomeado Fulano.', referenda: '', numdata: '27, 05/03/2006' }), d, { ...env, AI: undefined });
+  assert.match(d.st.editado.content, /DECRETO N° 27, DE 5 DE MARÇO DE 2006\./); assert.match(d.st.editado.content, /definidos por você/); assert.match(d.st.editado.content, /Já existe um ato nº 27/);
+  assert.ok(Object.keys(d.st.editado.arq).includes('previa_decreto_n2705032006.pdf'));
+  d.st.arquivos['rascunho.json'] = d.st.editado.arq['rascunho.json'];
+  await roda({ ...base, type: 3, data: { custom_id: 'ato:pub' }, message: { attachments: [{ filename: 'rascunho.json', url: 'https://cdn.test/rascunho.json' }] } }, d, { ...env, AI: undefined });
+  assert.deepEqual(Object.keys(d.st.enviado.arq), ['decreto_n2705032006.pdf']); assert.match(d.st.enviado.content, /^\*\*DECRETO N° 27, DE 5 DE MARÇO DE 2006\./);
+});
+test('campo Nº e data inválido: recusa na hora, sem apagar nada', async () => {
+  const d = discord(); const r = await roda(formEnviado({ ementa: 'X', fundamento: '', corpo: 'Fica X.', referenda: '', numdata: '31/02/2006' }), d);
+  assert.equal(r.type, 4); assert.match(r.data.content, /não existe/); assert.equal(d.st.editado, null);
+});
+test('botão "Nº e data": abre a janelinha e atualiza a prévia; vazio volta ao automático', async () => {
+  const d = discord(); await roda(formEnviado({ ementa: 'Nomeia Fulano', fundamento: '', corpo: 'Fica nomeado Fulano.', referenda: '' }), d, { ...env, AI: undefined });
+  d.st.arquivos['rascunho.json'] = d.st.editado.arq['rascunho.json'];
+  const msg = { attachments: [{ filename: 'rascunho.json', url: 'https://cdn.test/rascunho.json' }] };
+  let r = await roda({ ...base, type: 3, data: { custom_id: 'ato:nd' }, message: msg }, d, { ...env, AI: undefined });
+  assert.equal(r.type, 9); assert.equal(r.data.custom_id, 'ato:ndform'); assert.equal(r.data.components.length, 2);
+  r = await roda({ ...base, type: 5, data: { custom_id: 'ato:ndform', components: comp({ numero: '40', data: '15/01/2007' }) }, message: msg }, d, { ...env, AI: undefined });
+  assert.equal(r.type, 6); assert.match(d.st.editado.content, /DECRETO N° 40, DE 15 DE JANEIRO DE 2007\./);
+  d.st.arquivos['rascunho.json'] = d.st.editado.arq['rascunho.json'];
+  await roda({ ...base, type: 5, data: { custom_id: 'ato:ndform', components: comp({ numero: '', data: '' }) }, message: msg }, d, { ...env, AI: undefined });
+  assert.match(d.st.editado.content, /DECRETO N° 26, DE 20 DE DEZEMBRO DE 2006\./); assert.match(d.st.editado.content, /automáticos/);
+  r = await roda({ ...base, type: 5, data: { custom_id: 'ato:ndform', components: comp({ numero: 'x', data: '' }) }, message: msg }, d, { ...env, AI: undefined }); assert.equal(r.type, 4);
+});
+test('com o relógio em pausa sem data, a data à mão resolve', async () => {
+  const d = discord(); await roda(formEnviado({ ementa: 'X', fundamento: '', corpo: 'Fica X.', referenda: '', numdata: '03/02/2004' }), d, { ...env, AI: undefined, PAUSED: undefined, FROZEN_AT: undefined });
+  assert.match(d.st.editado.content, /DE 3 DE FEVEREIRO DE 2004\./);
+});
+
+// ---- IA: casos que falhavam ----
+test('IA: número por extenso no texto vale como dígito na resposta ("quinze" → 15)', () => {
+  const ent = { ementa: '', fundamento: '', corpo: 'população com quinze anos ou mais; relatório a cada seis meses; vinte e cinco municípios' };
+  assert.ok(confereIA(ent, { ementa: 'Dispõe.', fundamento: '', artigos: [{ texto: 'População com 15 anos ou mais, relatório a cada 6 meses, 25 municípios.', extras: [] }] }));
+  assert.equal(confereIA(ent, { ementa: 'Dispõe.', fundamento: '', artigos: [{ texto: 'Prazo de 90 dias.', extras: [] }] }), null);
+});
+test('IA: "Art. 1º" escrito pela IA é removido; artigos como texto puro são aceitos', () => {
+  const r = confereIA({ ementa: '', fundamento: '', corpo: 'Art. 1º Fica X.\nArt. 2º Fica Y.' }, { ementa: 'E.', fundamento: '', artigos: ['Art. 1º Fica X.', { text: 'Art. 2º Fica Y.' }] });
+  assert.deepEqual(r.artigos.map(a => a.texto), ['Fica X.', 'Fica Y.']);
+});
+test('IA: resposta vazia por raciocínio, JSON no campo de raciocínio e motivos claros', async () => {
+  let r = await organizaComIA(iaFalsa({ choices: [{ message: { content: null }, finish_reason: 'length' }] }), entrada);
+  assert.equal(r.ok, false); assert.match(r.motivo, /vazia.*length.*pensando/);
+  r = await organizaComIA(iaFalsa({ choices: [{ message: { content: null, reasoning_content: 'pensando...' }, finish_reason: 'length' }] }), entrada); assert.match(r.motivo, /não veio em JSON.*cortada/);
+  r = await organizaComIA(iaFalsa({ choices: [{ message: { content: '', reasoning_content: JSON.stringify(boa) } }] }), entrada); assert.equal(r.ok, true);
+  r = await organizaComIA(iaFalsa({ choices: [{ message: { content: [{ type: 'text', text: JSON.stringify(boa) }] } }] }), entrada); assert.equal(r.ok, true);
+  r = await organizaComIA(iaFalsa({ response: 'sem json' }), entrada); assert.match(r.motivo, /não veio em JSON/);
+  r = await organizaComIA(iaFalsa({ response: JSON.stringify({ ...boa, artigos: [{ texto: 'em 99 dias' }] }) }), entrada); assert.match(r.motivo, /número que você não escreveu/);
+});
+test('IA: o pedido desliga o raciocínio e dá folga de tokens', async () => {
+  let pedido; await organizaComIA({ run: async (m, p) => { pedido = { m, p }; return { response: JSON.stringify(boa) }; } }, entrada);
+  assert.equal(pedido.m, '@cf/google/gemma-4-26b-a4b-it'); assert.deepEqual(pedido.p.chat_template_kwargs, { enable_thinking: false }); assert.ok(pedido.p.max_completion_tokens >= 2000);
 });
