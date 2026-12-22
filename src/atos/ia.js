@@ -1,17 +1,32 @@
+import { TIPOS } from './modelo.js';
+
 // Gemma (Workers AI) só ARRUMA o texto: separa em artigos, sugere a ementa e corrige a linguagem formal.
 // Não escolhe conteúdo: se a resposta inventar número, passar do tamanho ou não vier em JSON, é descartada e o bot usa o texto como o jogador escreveu.
 export const MODELO_IA = '@cf/google/gemma-4-26b-a4b-it';
 
-const SISTEMA = `Você revisa a redação de atos oficiais (decretos) de um jogo de RP político brasileiro. Sua tarefa é só de FORMA, nunca de conteúdo.
-REGRAS OBRIGATÓRIAS:
+const REGRAS = `REGRAS OBRIGATÓRIAS:
 - Não invente fatos, nomes, cargos, números, datas, valores, prazos nem artigos de lei. Use somente o que está no texto recebido.
-- Não mude o sentido. Pode corrigir ortografia, pontuação, concordância e usar linguagem jurídica formal.
+- Não mude o sentido. Pode corrigir ortografia, pontuação, concordância e usar linguagem formal.`;
+const FORMATO = `Responda SOMENTE com um JSON válido, sem texto antes ou depois e sem cercas de código, neste formato:
+{"ementa":"...","fundamento":"...","artigos":[{"texto":"...","extras":["..."]}]}`;
+const EMENTA = 'uma única frase curta que resume o ato, começando por verbo na 3ª pessoa (ex.: "Dispõe sobre...", "Nomeia...", "Institui...", "Encaminha..."), terminando em ponto. Se o jogador já escreveu a ementa, só corrija a forma.';
+// Prompt por tipo: decreto/portaria/instrução normativa têm artigos; mensagem e ofício têm parágrafos
+export const sistema = tipo => {
+  const T = TIPOS[tipo] || TIPOS.decreto;
+  if (T.estilo === 'paragrafos') return `Você revisa a redação de ${T.nome === 'Mensagem' ? 'mensagens' : 'ofícios'} oficiais do Poder Executivo de um jogo de RP político brasileiro. Sua tarefa é só de FORMA, nunca de conteúdo.
+${REGRAS}
+- Separe o "corpo" em parágrafos, um item por parágrafo, em "artigos[].texto" (use "extras": []). Não escreva "Art." nem numeração.
+- "ementa": o assunto, ${EMENTA}
+- "fundamento": a saudação ou abertura (ex.: "Senhores Membros da Assembleia Nacional,"). Se o jogador escreveu, mantenha e só corrija a forma; se estiver vazio, devolva "".
+${FORMATO}`;
+  return `Você revisa a redação de atos oficiais (${T.nome.toLowerCase()}) do Poder Executivo de um jogo de RP político brasileiro. Sua tarefa é só de FORMA, nunca de conteúdo.
+${REGRAS}
 - Separe o "corpo" em artigos, um item por artigo, sem escrever "Art." nem numeração (o sistema numera). Parágrafos (§) e incisos que o jogador escreveu ficam em "extras" do artigo a que pertencem, mantendo o marcador que ele escreveu.
 - NÃO crie o artigo de vigência ("entra em vigor"): o sistema acrescenta se faltar. Se o jogador escreveu um, mantenha.
-- "ementa": uma única frase curta que resume o ato, começando por verbo na 3ª pessoa (ex.: "Dispõe sobre...", "Nomeia...", "Institui...", "Abre crédito..."), terminando em ponto. Se o jogador já escreveu a ementa, só corrija a forma.
+- "ementa": ${EMENTA}
 - "fundamento": se o jogador escreveu, mantenha o conteúdo e só corrija a forma; se estiver vazio, devolva "".
-Responda SOMENTE com um JSON válido, sem texto antes ou depois e sem cercas de código, neste formato:
-{"ementa":"...","fundamento":"...","artigos":[{"texto":"...","extras":["..."]}]}`;
+${FORMATO}`;
+};
 
 // Números por extenso no texto do jogador ("quinze", "vinte e cinco") também valem como os dígitos que a IA escrever (15, 25)
 const UN = { um: 1, uma: 1, dois: 2, duas: 2, tres: 3, quatro: 4, cinco: 5, seis: 6, sete: 7, oito: 8, nove: 9, dez: 10, onze: 11, doze: 12, treze: 13, quatorze: 14, catorze: 14, quinze: 15, dezesseis: 16, dezessete: 17, dezoito: 18, dezenove: 19, vinte: 20, trinta: 30, quarenta: 40, cinquenta: 50, sessenta: 60, setenta: 70, oitenta: 80, noventa: 90, cem: 100, cento: 100, mil: 1000, primeiro: 1, primeira: 1, segundo: 2, segunda: 2, terceiro: 3, terceira: 3, quarto: 4, quinto: 5, sexto: 6, setimo: 7, oitavo: 8, nono: 9, decimo: 10 };
@@ -44,14 +59,14 @@ export function confereIA(entrada, saida) {
 const extraiJson = t => { const a = String(t).indexOf('{'), b = String(t).lastIndexOf('}'); if (a < 0 || b <= a) return null; try { return JSON.parse(String(t).slice(a, b + 1)); } catch { return null; } };
 
 // Pede ao Gemma. Devolve { ok, dados } ou { ok:false, motivo }. `ai` = env.AI (ou um falso, nos testes).
-export async function organizaComIA(ai, entrada, { limiteMs = 20000 } = {}) {   // o Worker só tem ~30 s depois de responder ao Discord: a IA tem 20 s, o resto (PDF e envio) cabe nos outros 10
+export async function organizaComIA(ai, entrada, { limiteMs = 20000, tipo = 'decreto' } = {}) {   // o Worker só tem ~30 s depois de responder ao Discord: a IA tem 20 s, o resto (PDF e envio) cabe nos outros 10
   if (!ai || typeof ai.run !== 'function') return { ok: false, motivo: 'a IA não está ligada neste bot (falta o "ai" em wrangler.jsonc)' };
   const usuario = `Ementa (pode estar vazia): ${entrada.ementa || '(vazia)'}\nFundamento (pode estar vazio): ${entrada.fundamento || '(vazio)'}\nCorpo:\n${entrada.corpo}`;
   let temporizador;
   try {
     const r = await Promise.race([
       // chat_template_kwargs: pede ao modelo para não "pensar" antes de responder (o raciocínio gasta o limite de tokens e a resposta vem vazia)
-      ai.run(MODELO_IA, { messages: [{ role: 'system', content: SISTEMA }, { role: 'user', content: usuario }], temperature: 0.1, max_completion_tokens: 2500, chat_template_kwargs: { enable_thinking: false } }),
+      ai.run(MODELO_IA, { messages: [{ role: 'system', content: sistema(tipo) }, { role: 'user', content: usuario }], temperature: 0.1, max_completion_tokens: 2500, chat_template_kwargs: { enable_thinking: false } }),
       new Promise((_, no) => { temporizador = setTimeout(() => no(new Error('demorou mais de ' + Math.round(limiteMs / 1000) + ' s')), limiteMs); }),
     ]);
     const msg = (r && r.choices && r.choices[0] && r.choices[0].message) || {}, fim = r && r.choices && r.choices[0] && r.choices[0].finish_reason;

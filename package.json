@@ -5,7 +5,7 @@
  "scripts": {
   "test": "node --test testes/relogio.test.mjs testes/registro.test.mjs testes/ano.test.mjs testes/cidadaos.test.mjs testes/pausa.test.mjs testes/atos.test.mjs"
  },
- "dependencies": {
+ "devDependencies": {
   "pdf-lib": "^1.17.1"
  }
 }

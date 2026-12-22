@@ -1,9 +1,17 @@
 // Regras do ato (decreto, e depois portaria): texto, numeração, data e fórmula final. Nada aqui chama o Discord nem a IA.
 import { extensoRP } from '../tempo.js';
 
+// Tipos de ato do Executivo. `estilo`: "artigos" (Art. 1º, 2º... com preâmbulo "O/A <AUTORIDADE>, ... decreta/resolve:") ou
+// "paragrafos" (texto corrido, para mensagem e ofício). `fecho`: "republica" (Brasília, data; Nº da Independência e Nº da República) ou "simples".
+// `seq`: série de numeração (decreto e portaria dividem a mesma; os demais têm a sua). `presidente`: assina o Presidente por padrão.
 export const TIPOS = {
-  decreto: { nome: 'Decreto', maiusc: 'DECRETO', demonstrativo: 'Este Decreto', autoridade: 'O PRESIDENTE DA REPÚBLICA', verbo: 'decreta' },
+  decreto:   { nome: 'Decreto', maiusc: 'DECRETO', demo: 'Este Decreto', verbo: 'decreta', estilo: 'artigos', fecho: 'republica', autoridade: 'O PRESIDENTE DA REPÚBLICA', presidente: true, seq: 'atos', arq: 'decreto' },
+  portaria:  { nome: 'Portaria', maiusc: 'PORTARIA', demo: 'Esta Portaria', verbo: 'resolve', estilo: 'artigos', fecho: 'simples', autoridade: null, presidente: false, seq: 'atos', arq: 'portaria' },
+  mensagem:  { nome: 'Mensagem', maiusc: 'MENSAGEM', demo: 'Esta Mensagem', verbo: null, estilo: 'paragrafos', fecho: 'republica', autoridade: null, presidente: true, seq: 'mensagem', arq: 'mensagem' },
+  oficio:    { nome: 'Ofício', maiusc: 'OFÍCIO', demo: 'Este Ofício', verbo: null, estilo: 'paragrafos', fecho: 'simples', autoridade: null, presidente: false, seq: 'oficio', arq: 'oficio' },
+  instrucao: { nome: 'Instrução Normativa', maiusc: 'INSTRUÇÃO NORMATIVA', demo: 'Esta Instrução Normativa', verbo: 'resolve', estilo: 'artigos', fecho: 'simples', autoridade: null, presidente: false, seq: 'instrucao', arq: 'instrucao' },
 };
+export const tipoValido = t => Object.prototype.hasOwnProperty.call(TIPOS, t);
 
 // Ano da Independência (1822) e da República (1889) contados como no modelo: 2006 → 185º e 118º
 export const independencia = ano => ano - 1821;
@@ -12,9 +20,9 @@ export const republica = ano => ano - 1888;
 const p2 = n => String(n).padStart(2, '0');
 export const numeroTxt = n => p2(n);
 export const tituloAto = (tipo, numero, data) => `${TIPOS[tipo].maiusc} N° ${numeroTxt(numero)}, DE ${extensoRP(data).toUpperCase()}.`;
-export const fechoAto = data => `Brasília, ${extensoRP(data)}; ${independencia(data.ano)}º da Independência e ${republica(data.ano)}º da República.`;
+export const fechoAto = (data, tipo = 'decreto') => TIPOS[tipo].fecho === 'republica' ? `Brasília, ${extensoRP(data)}; ${independencia(data.ano)}º da Independência e ${republica(data.ano)}º da República.` : `Brasília, ${extensoRP(data)}.`;
 // decreto_n + número (2 dígitos) + data sem barras, como nos arquivos do jogo: decreto_n2510032006.pdf
-export const nomeArquivo = (tipo, numero, data) => `${tipo}_n${numeroTxt(numero)}${p2(data.dia)}${p2(data.mes)}${data.ano}.pdf`;
+export const nomeArquivo = (tipo, numero, data) => `${TIPOS[tipo].arq}_n${numeroTxt(numero)}${p2(data.dia)}${p2(data.mes)}${data.ano}.pdf`;
 
 // Limpa o texto digitado: espaços, quebras e caracteres de controle
 export const limpa = t => String(t ?? '').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u200b\u00ad]/g, '').replace(/\r\n?/g, '\n').replace(/[ \t]+/g, ' ').replace(/ ?\n ?/g, '\n').trim();
@@ -22,12 +30,20 @@ const uma = t => limpa(t).replace(/\s*\n\s*/g, ' ');
 
 // Frase do preâmbulo depois de "O PRESIDENTE DA REPÚBLICA,": termina sempre em "decreta:" ou "resolve:"
 export function fundamento(txt, tipo = 'decreto') {
+  if (TIPOS[tipo].estilo === 'paragrafos') return uma(txt);   // mensagem/ofício: texto livre (ex.: "Senhores Membros da Assembleia Nacional,")
   let f = uma(txt).replace(/^o\s+presidente\s+da\s+rep[uú]blica\s*,?\s*/i, '');
-  if (!f) return `no uso de suas atribuições constitucionais, ${TIPOS[tipo].verbo}:`;
+  if (!f) return `no uso de suas atribuições, ${TIPOS[tipo].verbo}:`;
   f = f.replace(/[\s.;,]+$/, '');
   if (/:$/.test(f)) return f;
   if (/(decreta|resolve)$/i.test(f)) return f + ':';
   return f + ', ' + TIPOS[tipo].verbo + ':';
+}
+
+// Autoridade do preâmbulo: "O PRESIDENTE DA REPÚBLICA", "A MINISTRA DE ESTADO DA EDUCAÇÃO"... (gênero pela 1ª palavra do cargo)
+export function autoridadeDe(tipo, cargo) {
+  const c = uma(cargo);
+  if (c) return (/^\S*a$/i.test(c.split(/\s+/)[0]) ? 'A ' : 'O ') + c.toUpperCase();
+  return TIPOS[tipo].autoridade;
 }
 
 // Corpo → lista de artigos. Se o jogador já escreveu "Art. 1º ...", respeita; senão, o texto inteiro vira o Art. 1º.
@@ -45,10 +61,15 @@ export function artigosDe(corpo) {
   return arts.filter(a => a.texto || a.extras.length);
 }
 
+// Mensagem e ofício: cada linha do texto é um parágrafo
+export const paragrafosDe = corpo => limpa(corpo).split('\n').map(l => l.trim()).filter(Boolean).map(texto => ({ texto, extras: [] }));
+export const itensDe = (corpo, tipo) => TIPOS[tipo].estilo === 'artigos' ? artigosDe(corpo) : paragrafosDe(corpo);
+
 // Garante o artigo de vigência no fim (todo decreto do modelo tem)
 export function comVigencia(artigos, tipo = 'decreto') {
+  if (TIPOS[tipo].estilo !== 'artigos') return { artigos, acrescentou: false };
   if (artigos.some(a => /entra(m)? em vigor|vig[êe]ncia/i.test(a.texto + ' ' + a.extras.join(' ')))) return { artigos, acrescentou: false };
-  return { artigos: [...artigos, { texto: `${TIPOS[tipo].demonstrativo} entra em vigor na data de sua publicação.`, extras: [] }], acrescentou: true };
+  return { artigos: [...artigos, { texto: `${TIPOS[tipo].demo} entra em vigor na data de sua publicação.`, extras: [] }], acrescentou: true };
 }
 
 // Prefixo do artigo: "Art. 1°" até o 9; "Art. 10." do 10 em diante
@@ -59,16 +80,23 @@ export function referendas(txt) {
   return limpa(txt).split('\n').map(l => l.trim()).filter(Boolean).map(l => { const m = /^(.+?)\s*(?:\s[-–—]\s|,\s)\s*(.+)$/.exec(l); return m ? { nome: m[1].trim().toUpperCase(), cargo: m[2].trim() } : { nome: l.toUpperCase(), cargo: '' }; });
 }
 
-// Próximo número: a maior numeração já publicada (arquivos decreto_nNNDDMMAAAA e títulos "DECRETO N° NN") mais um.
-// `mensagens` = lista do Discord; `minimo` = último número já usado, vindo da configuração (vale se o canal estiver vazio).
-export function proximoNumero(mensagens, minimo = 0) {
-  let max = Number(minimo) || 0;
-  for (const m of mensagens || []) {
-    for (const a of m.attachments || []) { const x = /^(?:decreto|portaria)_n(\d{2,})(\d{8})\./i.exec(a.filename || ''); if (x) max = Math.max(max, parseInt(x[1], 10)); }
-    const t = /(?:DECRETO|PORTARIA)\s+N[°º]\s*(\d+)/i.exec(m.content || ''); if (t) max = Math.max(max, parseInt(t[1], 10));
+// Campo "Quem assina e referenda": 1ª linha = quem assina ("Nome - Cargo"); linhas com "Referenda:" (ou as seguintes) = referendas.
+// Se só houver linhas "Referenda: ...", quem assina é o padrão do tipo.
+export function assinantesDe(txt) {
+  const linhas = limpa(txt).split('\n').map(l => l.trim()).filter(Boolean); let assina = null; const ref = [];
+  for (const l of linhas) {
+    const m = /^referend(?:a|ado por)\s*[:\-–—]\s*(.+)$/i.exec(l);
+    if (m) ref.push(m[1]); else if (!assina) assina = l; else ref.push(l);
   }
-  return max + 1;
+  const um = referendas(assina || '')[0] || null;
+  return { assina: um, referendas: referendas(ref.join('\n')) };
 }
+
+// Próximo número da série do tipo: a maior numeração já publicada (arquivos tipo_nNNDDMMAAAA e títulos "TIPO N° NN") mais um.
+// Decreto e portaria dividem a série; mensagem, ofício e instrução normativa têm a sua.
+// `mensagens` = lista do Discord; `minimo` = último número já usado, vindo da configuração (vale se o canal não tiver nenhum).
+const daSerie = tipo => Object.values(TIPOS).filter(t => t.seq === TIPOS[tipo].seq);
+export function proximoNumero(mensagens, minimo = 0, tipo = 'decreto') { const s = numerosDe(mensagens, tipo); return Math.max(Number(minimo) || 0, ...s) + 1; }
 
 // Número e/ou data digitados à mão: "26", "20/12/2006", "26, 20/12/2006", "nº 26 de 20 de dezembro de 2006"...
 const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
@@ -91,4 +119,8 @@ export function numeroEDataManual(txt) {
   return r;
 }
 export const numeroEDataTxt = m => [m && m.numero ? String(m.numero) : '', m && m.data ? `${String(m.data.dia).padStart(2, '0')}/${String(m.data.mes).padStart(2, '0')}/${m.data.ano}` : ''].filter(Boolean).join(', ');
-export const numerosDe = mensagens => { const s = new Set(); for (const m of mensagens || []) { for (const a of m.attachments || []) { const x = /^(?:decreto|portaria)_n(\d{2,})(\d{8})\./i.exec(a.filename || ''); if (x) s.add(parseInt(x[1], 10)); } const t = /(?:DECRETO|PORTARIA)\s+N[°º]\s*(\d+)/i.exec(m.content || ''); if (t) s.add(parseInt(t[1], 10)); } return s; };
+export const numerosDe = (mensagens, tipo = 'decreto') => {
+  const g = daSerie(tipo), arq = g.map(t => t.arq).join('|'), tit = g.map(t => t.maiusc.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'), re1 = new RegExp('^(?:' + arq + ')_n(\\d{2,})(\\d{8})\\.', 'i'), re2 = new RegExp('(?:' + tit + ')\\s+N[°º]\\s*(\\d+)', 'i'), s = new Set();
+  for (const m of mensagens || []) { for (const a of m.attachments || []) { const x = re1.exec(a.filename || ''); if (x) s.add(parseInt(x[1], 10)); } const t = re2.exec(m.content || ''); if (t) s.add(parseInt(t[1], 10)); }
+  return s;
+};

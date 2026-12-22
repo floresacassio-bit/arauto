@@ -1,116 +1,118 @@
-// PDF do ato, no layout do modelo decreto_n2510032006.docx (A4, margens de 2,54 cm, Arial 15, brasão no alto,
-// ementa em vermelho recuada, artigos justificados, data e assinatura na 2ª página).
-import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
-import { BRASAO_PNG, ASSINATURA_PNG } from './imagens.js';
-import { TIPOS, tituloAto, fechoAto, prefixoArt } from './modelo.js';
+// PDF do ato, no layout do modelo decreto_n2510032006.docx (A4, margens de 2,54 cm, Arial/Helvetica 15, brasão no alto,
+// ementa em vermelho recuada, artigos justificados, data e assinatura na 2ª página). Sem biblioteca de PDF (ver pdfmin.js).
+import { novoPdf, ops, largura, limpaTexto } from './pdfmin.js';
+import { BRASAO, ASSINATURA_PADRAO } from './imagens.js';
+import { pngCru, deBase64 } from './pngcru.js';
+import { TIPOS, tituloAto, fechoAto, prefixoArt, autoridadeDe } from './modelo.js';
 
 const L = 595.28, A = 841.89, M = 72, LARG = L - 2 * M;      // A4 em pontos; margem de 1 polegada
-const TAM = 15, LINHA = 24;                                  // corpo: Arial 15, linha exata de 24 pt
-const bin = b64 => Uint8Array.from(atob(b64), c => c.charCodeAt(0));
-const PRETO = rgb(0, 0, 0), TEXTO = rgb(0x0f / 255, 0x11 / 255, 0x15 / 255), VERMELHO = rgb(1, 0, 0);
+const TAM = 15, LINHA = 24;                                  // corpo: 15 pt, linha exata de 24 pt
+const PRETO = [0, 0, 0], TEXTO = [0x0f / 255, 0x11 / 255, 0x15 / 255], VERMELHO = [1, 0, 0];
 
-// Cria o documento e devolve as funções de desenho. `pos` guarda a página e a altura atuais.
+// Quebra em linhas de palavras; cada palavra leva a sua fonte (negrito só no começo) e `cola` quando vem grudada na anterior (ex.: a vírgula)
+function quebra(partes, s, larg1, largN) {
+  const palavras = []; let fimEspaco = true;
+  for (const { t, f } of partes) for (const w of limpaTexto(t).split(/(\s+)/)) {
+    if (!w) continue;
+    if (/^\s+$/.test(w)) { fimEspaco = true; continue; }
+    palavras.push({ w, f, cola: !fimEspaco && palavras.length > 0 }); fimEspaco = false;
+  }
+  const blocos = [];
+  for (const p of palavras) { if (p.cola && blocos.length) blocos[blocos.length - 1].push(p); else blocos.push([p]); }
+  const linhas = []; let cur = [], usada = 0;
+  const limite = () => (linhas.length ? largN : larg1) + 4;   // 4 pt de folga: o Word também aperta um pouco os espaços
+  for (const b of blocos) {
+    const w = b.reduce((a, p) => a + largura(p.f, p.w, s), 0), sp = cur.length ? largura(cur[cur.length - 1].f, ' ', s) : 0;
+    if (cur.length && usada + sp + w > limite()) { linhas.push(cur); cur = []; usada = 0; }
+    usada += (cur.length ? largura(cur[cur.length - 1].f, ' ', s) : 0) + w;
+    b.forEach((p, k) => cur.push({ ...p, cola: k > 0 }));
+  }
+  if (cur.length) linhas.push(cur);
+  return linhas;
+}
+
+// Imagens do PDF a partir de PNG "cru" (os dados comprimidos entram como estão, sem decodificar: quase nenhum CPU)
+const imagemIndexada = (pdf, indicePng, alfaPng) => { const i = pngCru(indicePng), m = pngCru(alfaPng); return pdf.imagem({ w: i.w, h: i.h, paleta: i.plte, dados: i.dados, mascara: { w: m.w, h: m.h, dados: m.dados } }); };
+// Zeros em RunLengthDecode (128 por par de bytes): a base de cor única da assinatura quase não ocupa espaço
+const zerosRL = n => { const pares = Math.ceil(n / 128), o = new Uint8Array(pares * 2 + 1); for (let k = 0; k < pares; k++) { o[k * 2] = 129; o[k * 2 + 1] = 0; } o[pares * 2] = 128; return o; };
+const imagemTinta = (pdf, { alfaPng, tinta }) => { const m = pngCru(alfaPng); const r = pdf.imagem({ w: m.w, h: m.h, paleta: Uint8Array.from(tinta.map(v => Math.max(0, Math.min(255, v)))), dados: zerosRL(m.w * m.h), filtro: 'RunLengthDecode', preditor: false, mascara: { w: m.w, h: m.h, dados: m.dados } }); return { ...r, w: m.w, h: m.h }; };
+
 export async function geraPdf(ato) {
-  const pdf = await PDFDocument.create(), reg = await pdf.embedFont(StandardFonts.Helvetica), neg = await pdf.embedFont(StandardFonts.HelveticaBold);
-  const brasao = await pdf.embedPng(bin(BRASAO_PNG)), assin = await pdf.embedPng(bin(ASSINATURA_PNG));
-  const aceitos = new Set(reg.getCharacterSet());
-  // Caracteres fora do alfabeto do PDF (emoji, aspas curvas raras...) viram o mais parecido, ou saem
-  const troca = { '\u2018': "'", '\u2019': "'", '\u201a': "'", '\u2011': '-', '\u2010': '-', '\u2212': '-', '\u00a0': ' ', '\u2026': '...', '\u2192': '->' };
-  const lim = t => Array.from(String(t)).map(c => { const k = c.codePointAt(0); return aceitos.has(k) ? c : (troca[c] ?? (k > 0xffff || k < 0x20 ? '' : '?')); }).join('');
-  let pg = null, y = 0;
-  const nova = () => { pg = pdf.addPage([L, A]); y = A - M; };
-  // Largura sem "kerning": o PDF desenha as letras sem ele, e medir com ele deixaria espaços desiguais na justificação
-  const larg = (f, t, s) => { let w = 0; for (const c of t) w += f.widthOfTextAtSize(c, s); return w; };
-  const desce = h => { y -= h; };
-  const cabe = h => y - h >= M - 0.01;
+  const ass = ato.assinante, pdf = novoPdf({ titulo: `${TIPOS[ato.tipo].nome} nº ${String(ato.numero).padStart(2, '0')}`, autor: ass.nome });
+  const brasao = imagemIndexada(pdf, deBase64(BRASAO.indice), deBase64(BRASAO.alfa));
+  let ops_ = [], usadas = new Set(), y = 0;
+  const nova = () => { if (ops_.length) pdf.pagina(ops_, usadas); ops_ = []; usadas = new Set(); y = A - M; };
+  const desce = h => { y -= h; }, cabe = h => y - h >= M - 0.01, vazia = (h = LINHA) => { if (!cabe(h)) nova(); desce(h); };
+  const texto = (x, yy, t, s, f, cor) => ops_.push(ops.texto(x, yy, t, s, f, cor));
+  const img = (im, x, yy, w, h) => { usadas.add(im); ops_.push(ops.imagem(im.nome, x, yy, w, h)); };
 
-  // Quebra em linhas: [{ ps: [{t, f}], ... }]; cada palavra leva a sua fonte (negrito só no começo do artigo)
-  function quebra(partes, s, larg1, largN) {
-    // palavras: cada trecho do texto sem espaço; `cola` = vem grudado no anterior (ex.: a vírgula depois de "REPÚBLICA")
-    const palavras = []; let fimEspaco = true;
-    for (const { t, f } of partes) {
-      const txt = lim(t);
-      txt.split(/(\s+)/).forEach((w, k) => {
-        if (!w) return;
-        if (/^\s+$/.test(w)) { fimEspaco = true; return; }
-        palavras.push({ w, f, cola: !fimEspaco && palavras.length > 0 }); fimEspaco = false;
-      });
-    }
-    // junta as palavras coladas em "blocos" que não se separam na quebra de linha
-    const blocos = [];
-    for (const p of palavras) { if (p.cola && blocos.length) blocos[blocos.length - 1].push(p); else blocos.push([p]); }
-    const linhas = []; let cur = [], usada = 0;
-    const limite = () => (linhas.length ? largN : larg1) + 4;   // 4 pt de folga: o Word também aperta um pouco os espaços
-    for (const b of blocos) {
-      const w = b.reduce((a, p) => a + larg(p.f, p.w, s), 0), sp = cur.length ? larg(cur[cur.length - 1].f, ' ', s) : 0;
-      if (cur.length && usada + sp + w > limite()) { linhas.push(cur); cur = []; usada = 0; }
-      usada += (cur.length ? larg(cur[cur.length - 1].f, ' ', s) : 0) + w;
-      b.forEach((p, k) => cur.push({ ...p, cola: k > 0 }));
-    }
-    if (cur.length) linhas.push(cur);
-    return linhas;
-  }
-  // Desenha uma linha de palavras a partir de x; justificada espalha o que sobra entre os espaços
-  function linhaTxt(ws, x, base, s, cor, largura, justifica) {
-    const total = ws.reduce((a, p) => a + larg(p.f, p.w, s), 0), n = ws.filter(p => !p.cola).length - 1 + (ws[0].cola ? 1 : 0);
-    const livre = justifica && n > 0 ? (largura - total) / n : larg(ws[0].f, ' ', s);
-    let cx = x;
-    ws.forEach((p, k) => { if (k > 0 && !p.cola) cx += livre; pg.drawText(p.w, { x: cx, y: base, size: s, font: p.f, color: cor }); cx += larg(p.f, p.w, s); });
-  }
-  // Parágrafo justificado, com recuo da 1ª linha e recuo à esquerda; linha de altura fixa `lh`. Quebra de página entre linhas.
+  // Parágrafo justificado, com recuo da 1ª linha e à esquerda; linha de altura fixa `lh`; quebra de página entre linhas
   function paragrafo(partes, { s = TAM, lh = LINHA, esq = 0, prim = 0, cor = TEXTO, justifica = true, ajuste = 0.8 } = {}) {
     const linhas = quebra(partes, s, LARG - esq - prim, LARG - esq);
     linhas.forEach((ws, i) => {
       if (!cabe(lh)) nova();
-      const ultima = i === linhas.length - 1;
-      linhaTxt(ws, M + esq + (i === 0 ? prim : 0), y - lh * ajuste, s, cor, (i === 0 ? LARG - esq - prim : LARG - esq), justifica && !ultima);
+      const x = M + esq + (i === 0 ? prim : 0), largura_ = i === 0 ? LARG - esq - prim : LARG - esq, base = y - lh * ajuste;
+      const total = ws.reduce((a, p) => a + largura(p.f, p.w, s), 0), n = ws.filter(p => !p.cola).length - 1 + (ws[0].cola ? 1 : 0);
+      const livre = justifica && i < linhas.length - 1 && n > 0 ? (largura_ - total) / n : largura(ws[0].f, ' ', s);
+      let cx = x; ws.forEach((p, k) => { if (k > 0 && !p.cola) cx += livre; texto(cx, base, p.w, s, p.f, cor); cx += largura(p.f, p.w, s); });
       desce(lh);
     });
   }
-  const vazia = (h = LINHA) => { if (!cabe(h)) nova(); desce(h); };
 
   // ---- Página 1 ----
   nova();
   const bw = 98.25, bh = 100.5;
-  pg.drawImage(brasao, { x: (L - bw) / 2, y: y - bh, width: bw, height: bh }); desce(bh);
+  img(brasao, (L - bw) / 2, y - bh, bw, bh); desce(bh);
   desce(6);
-  const titulo = lim(tituloAto(ato.tipo, ato.numero, ato.data));
-  pg.drawText(titulo, { x: (L - larg(neg, titulo, 15)) / 2, y: y - 13.6, size: 15, font: neg, color: PRETO }); desce(17.25);
+  const titulo = limpaTexto(tituloAto(ato.tipo, ato.numero, ato.data));
+  texto((L - largura('neg', titulo, 15)) / 2, y - 13.6, titulo, 15, 'neg', PRETO); desce(17.25);
   vazia();
-  paragrafo([{ t: ato.ementa, f: neg }], { s: 12.2, lh: 22, esq: 180, prim: 18.6, cor: VERMELHO, ajuste: 0.78 });
+  paragrafo([{ t: ato.ementa, f: 'neg' }], { s: 12.2, lh: 22, esq: 180, prim: 18.6, cor: VERMELHO, ajuste: 0.78 });
   vazia();
-  paragrafo([{ t: TIPOS[ato.tipo].autoridade, f: neg }, { t: ', ' + ato.fundamento, f: reg }], { prim: 35.4 });
+  if (ato.preambulo) paragrafo(ato.preambulo.neg ? [{ t: ato.preambulo.neg, f: 'neg' }, { t: ato.preambulo.resto, f: 'reg' }] : [{ t: ato.preambulo.resto, f: 'reg' }], { prim: 35.4 });
   for (const a of ato.artigos) {
     vazia();
-    if (a.texto || !a.extras.length) paragrafo([{ t: a.prefixo, f: neg }, { t: ' ' + a.texto, f: reg }], { prim: 35.4 });
-    for (const e of a.extras) { vazia(8); paragrafo([{ t: e, f: reg }], { prim: 35.4 }); }
+    if (a.texto || !a.extras.length) paragrafo(a.prefixo ? [{ t: a.prefixo, f: 'neg' }, { t: ' ' + a.texto, f: 'reg' }] : [{ t: a.texto, f: 'reg' }], { prim: 35.4 });
+    for (const e of a.extras) { vazia(8); paragrafo([{ t: e, f: 'reg' }], { prim: 35.4 }); }
   }
 
   // ---- Fecho: na 2ª página, como no modelo (se o texto já passou da 1ª, segue logo depois, junto com a assinatura) ----
-  const nPag = pdf.getPageCount(), blocoAltura = 38 + 40 + 17.25 + 63 + 70 + (ato.referendas.length ? 30 + ato.referendas.length * 40 : 0);
+  const padrao = !ass.imagem && ass.padrao, sig = ass.imagem ? imagemTinta(pdf, ass.imagem) : padrao ? imagemTinta(pdf, { alfaPng: deBase64(ASSINATURA_PADRAO.alfa), tinta: ASSINATURA_PADRAO.tinta }) : null;
+  // imagem do modelo (Presidente): 308 x 100 pt, com a linha cruzando o nome. Imagem enviada: cabe em 260 x 90 pt, em cima do nome.
+  let iw = 0, ih = 0, reserva = 40;
+  if (sig) { if (padrao) { iw = 308.25; ih = 99.75; reserva = 63; } else { const k = Math.min(260 / sig.w, 90 / sig.h); iw = sig.w * k; ih = sig.h * k; reserva = ih + 8; } }
+  const nPag = pdf.numPaginas + 1, linhasCargo = ato.mostraCargo && ass.cargo ? 1 : 0, blocoAltura = 38 + 40 + 17.25 + reserva + 17.25 * (1 + linhasCargo) + (ato.referendas.length ? 30 + ato.referendas.length * 40 : 0);
   if (nPag === 1 || !cabe(blocoAltura)) nova(); else vazia(LINHA);
-  const comeco = y;
-  if (nPag === 1 || comeco === A - M) desce(38);
-  paragrafo([{ t: ato.fecho, f: reg }], { lh: 20, justifica: false, cor: TEXTO, ajuste: 0.78 });
+  if (nPag === 1 || y === A - M) desce(38);
+  paragrafo([{ t: ato.fecho, f: 'reg' }], { lh: 20, justifica: false, cor: TEXTO, ajuste: 0.78 });
   desce(17.25);
-  desce(63);
-  const sw = 308.25, sh = 99.75;
-  pg.drawImage(assin, { x: M - 21, y: y - 38, width: sw, height: sh });   // a linha da assinatura cruza o nome, como no modelo
-  pg.drawText(lim(ato.assinante), { x: M, y: y - 13.6, size: TAM, font: reg, color: PRETO }); desce(17.25);
+  desce(reserva);
+  if (sig) { if (padrao) img(sig, M - 21, y - 38, iw, ih); else img(sig, M, y - 3, iw, ih); }   // padrão: a linha da assinatura cruza o nome, como no modelo
+  texto(M, y - 13.6, ass.nome, TAM, 'reg', PRETO); desce(17.25);
+  if (linhasCargo) { texto(M, y - 13.6, ass.cargo, TAM, 'reg', PRETO); desce(17.25); }
   if (ato.referendas.length) {
     desce(LINHA);
-    pg.drawText('Referendado por:', { x: M, y: y - 13.6, size: TAM, font: reg, color: PRETO }); desce(17.25 + 20);
+    texto(M, y - 13.6, 'Referendado por:', TAM, 'reg', PRETO); desce(17.25 + 20);
     for (const r of ato.referendas) {
-      pg.drawText(lim(r.nome), { x: M, y: y - 13.6, size: TAM, font: reg, color: PRETO }); desce(17.25);
-      if (r.cargo) { pg.drawText(lim(r.cargo), { x: M, y: y - 13.6, size: TAM, font: reg, color: PRETO }); desce(17.25); }
+      texto(M, y - 13.6, r.nome, TAM, 'reg', PRETO); desce(17.25);
+      if (r.cargo) { texto(M, y - 13.6, r.cargo, TAM, 'reg', PRETO); desce(17.25); }
       desce(14);
     }
   }
-  pdf.setTitle(`${TIPOS[ato.tipo].nome} nº ${String(ato.numero).padStart(2, '0')}`); pdf.setAuthor('Presidência da República'); pdf.setCreator('Arauto ALRP'); pdf.setProducer('Arauto ALRP');
-  return pdf.save();
+  nova();   // grava a última página
+  return pdf.salva();
 }
 
-// Monta o ato completo (numeração, artigos com prefixo, fecho) a partir do rascunho aprovado
+// Monta o ato completo a partir do rascunho aprovado.
+// assinante: { nome, cargo?, imagem?: { alfaPng, tinta }, padrao?: true (usa a assinatura do modelo) }
 export function montaAto({ tipo = 'decreto', numero, data, ementa, fundamento, artigos, referendas = [], assinante }) {
-  return { tipo, numero, data, ementa, fundamento, referendas, assinante, fecho: fechoAto(data), artigos: artigos.map((a, i) => ({ ...a, prefixo: prefixoArt(i + 1) })) };
+  const T = TIPOS[tipo], ass = typeof assinante === 'string' ? { nome: assinante, padrao: true } : assinante;
+  let preambulo = null;
+  if (T.estilo === 'artigos') {
+    const aut = autoridadeDe(tipo, ass.cargo);
+    if (!aut) throw new Error(`Informe o cargo de quem assina (campo "Quem assina": Nome - Cargo): ${T.nome.toLowerCase()} começa com "O/A <CARGO>, no uso das atribuições...".`);
+    preambulo = { neg: aut, resto: ', ' + fundamento };
+  } else if (fundamento) preambulo = { neg: '', resto: fundamento };
+  const mostraCargo = !(tipo === 'decreto' && /^presidente da rep[uú]blica$/i.test(String(ass.cargo || '').trim()));
+  return { tipo, numero, data, ementa, preambulo, referendas, assinante: ass, mostraCargo, fecho: fechoAto(data, tipo), artigos: artigos.map((a, i) => ({ ...a, prefixo: T.estilo === 'artigos' ? prefixoArt(i + 1) : '' })) };
 }

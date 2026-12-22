@@ -1,65 +1,108 @@
-// /decreto: formulário → (IA opcional) → prévia em PDF só para o autor → Publicar / Editar / Cancelar.
-// Sem banco de dados: o rascunho viaja dentro da própria mensagem de prévia (arquivo rascunho.json) e o próximo número
-// é lido do que já foi publicado no canal.
+// /ato (e o atalho /decreto): formulário → (IA opcional) → prévia em PDF só para o autor → Publicar / Editar / Cancelar.
+// Sem banco de dados: o rascunho viaja dentro da própria mensagem de prévia (rascunho.json), a assinatura enviada vai junto
+// (assinatura.png) e o próximo número é lido do que já foi publicado no canal.
 import { dataRP } from '../tempo.js';
 import { lerPausa } from '../pausa.js';
 import { CARGOS_ADMIN, ATOS } from '../config.js';
 import { geraPdf, montaAto } from './pdf.js';
 import { organizaComIA } from './ia.js';
-import { limpa, fundamento as fundamentoDe, artigosDe, comVigencia, referendas as referendasDe, proximoNumero, tituloAto, nomeArquivo, numeroEDataManual, numeroEDataTxt, numerosDe } from './modelo.js';
+import { validaAssinaturaPronta, ErroAssinatura, MAX_BYTES } from './assinatura.js';
+import { TIPOS, tipoValido, limpa, fundamento as fundamentoDe, itensDe, comVigencia, assinantesDe, autoridadeDe, proximoNumero, tituloAto, nomeArquivo, numeroEDataManual, numeroEDataTxt, numerosDe } from './modelo.js';
 
 const json = o => new Response(JSON.stringify(o), { headers: { 'content-type': 'application/json' } });
 const so_voce = content => json({ type: 4, data: { content, flags: 64 } });
 const API = 'https://discord.com/api/v10';
-const BOTOES = [{ type: 1, components: [{ type: 2, style: 3, label: 'Publicar', custom_id: 'ato:pub' }, { type: 2, style: 2, label: 'Editar', custom_id: 'ato:edit' }, { type: 2, style: 1, label: 'Nº e data', custom_id: 'ato:nd' }, { type: 2, style: 4, label: 'Cancelar', custom_id: 'ato:can' }] }];
+const enc = new TextEncoder();
+const botoes = (...b) => [{ type: 1, components: b }];
+const B = { pub: { type: 2, style: 3, label: 'Publicar', custom_id: 'ato:pub' }, edit: { type: 2, style: 2, label: 'Editar', custom_id: 'ato:edit' }, nd: { type: 2, style: 1, label: 'Nº e data', custom_id: 'ato:nd' }, can: { type: 2, style: 4, label: 'Cancelar', custom_id: 'ato:can' } };
+const BOTOES = botoes(B.pub, B.edit, B.nd, B.can);
 
-// Quem pode emitir decreto: o cargo de Presidente (CARGO_PRESIDENTE_ID) ou a administração
-export const podeAto = (membro, env) => !!membro && (membro.roles || []).some(r => r in CARGOS_ADMIN || (env && env.CARGO_PRESIDENTE_ID && r === String(env.CARGO_PRESIDENTE_ID)));
+const semAcento = t => String(t).normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+const norm = t => semAcento(t).replace(/\s+/g, ' ').trim().toUpperCase();
+const lista = v => String(v || '').split(/[,\s;]+/).filter(Boolean);
+const papeis = membro => (membro && membro.roles) || [];
 
-export const ehInteracaoDeAto = i => (i.type === 2 && i.data && i.data.type === 1 && i.data.name === 'decreto') || ((i.type === 3 || i.type === 5) && String((i.data && i.data.custom_id) || '').startsWith('ato:'));
+// Quem é "Presidente" para o bot: cargo CARGO_PRESIDENTE_ID ou administração. Só esses usam a assinatura embutida do Presidente.
+export const ehPresidente = (membro, env) => papeis(membro).some(r => r in CARGOS_ADMIN || (env && env.CARGO_PRESIDENTE_ID && r === String(env.CARGO_PRESIDENTE_ID)));
+// Quem pode emitir atos: Presidente, administração ou qualquer cargo do Executivo (CARGOS_EXECUTIVO_IDS = IDs separados por vírgula)
+export const podeAto = (membro, env) => !!membro && (ehPresidente(membro, env) || papeis(membro).some(r => lista(env && env.CARGOS_EXECUTIVO_IDS).includes(String(r))));
 
+export const ehInteracaoDeAto = i => (i.type === 2 && i.data && i.data.type === 1 && (i.data.name === 'decreto' || i.data.name === 'ato')) || ((i.type === 3 || i.type === 5) && String((i.data && i.data.custom_id) || '').startsWith('ato:'));
+
+const apelidoDe = i => (i.member && (i.member.nick || (i.member.user && (i.member.user.global_name || i.member.user.username)))) || '';
+
+// ---- Formulário ----
 const campo = (id, label, estilo, { max, valor, req, ph } = {}) => ({ type: 1, components: [{ type: 4, custom_id: id, label, style: estilo, max_length: max, required: !!req, value: valor ? String(valor).slice(0, max) : undefined, placeholder: ph }] });
-export const formulario = (ia, v = {}) => ({ type: 9, data: { custom_id: 'ato:form:' + (ia ? 1 : 0), title: 'Novo decreto', components: [
-  campo('ementa', 'Ementa (vazio = a IA sugere)', 1, { max: 400, valor: v.ementa, ph: 'Ex.: Nomeia Fulano para o cargo de...' }),
-  campo('fundamento', 'Fundamento legal (opcional)', 2, { max: 800, valor: v.fundamento, ph: 'Continua "O PRESIDENTE DA REPÚBLICA,": no uso da atribuição que lhe confere o art. 84, decreta:' }),
-  campo('corpo', 'Texto do decreto (artigos)', 2, { max: 4000, valor: v.corpo, req: true, ph: 'Pode escrever solto ou já em Art. 1º, Art. 2º...' }),
-  campo('referenda', 'Referenda: Nome - Cargo (opcional)', 2, { max: 400, valor: v.referenda, ph: 'Uma pessoa por linha. Vazio = sem referenda' }),
-  campo('numdata', 'Nº e data (opcional)', 1, { max: 60, valor: v.numdata, ph: 'Ex.: 26, 20/12/2006 (ou só o número, ou só a data). Vazio = automático' }),
-] } });
-
+const RODAPE = { decreto: 'Este Decreto', portaria: 'Esta Portaria', instrucao: 'Esta Instrução Normativa' };
+export function formulario(tipo, ia, v = {}) {
+  const T = TIPOS[tipo], art = T.estilo === 'artigos';
+  return { type: 9, data: { custom_id: `ato:form:${tipo}:${ia ? 1 : 0}`, title: `Novo ato: ${T.nome}`.slice(0, 45), components: [
+    campo('ementa', art ? 'Ementa (vazio = a IA sugere)' : 'Assunto (vazio = a IA sugere)', 1, { max: 400, valor: v.ementa, ph: art ? 'Ex.: Nomeia Fulano para o cargo de...' : 'Ex.: Encaminha projeto de lei ao Congresso' }),
+    campo('fundamento', art ? 'Fundamento legal (opcional)' : 'Saudação / abertura (opcional)', 2, { max: 800, valor: v.fundamento, ph: art ? `Continua "O/A <CARGO>,": no uso da atribuição que lhe confere o art. 93, ${T.verbo}:` : 'Ex.: Senhores Membros da Assembleia Nacional,' }),
+    campo('corpo', art ? `Texto d${tipo === 'decreto' ? 'o decreto' : 'a ' + T.nome.toLowerCase()} (artigos)` : 'Texto (um parágrafo por linha)', 2, { max: 4000, valor: v.corpo, req: true, ph: art ? 'Pode escrever solto ou já em Art. 1º, Art. 2º...' : 'Cada linha vira um parágrafo' }),
+    campo('assinam', 'Quem assina e referenda', 2, { max: 600, valor: v.assinam, ph: 'Linha 1: Nome - Cargo (quem assina). Depois: Referenda: Nome - Cargo. Vazio = você (ou o Presidente)' }),
+    campo('numdata', 'Nº e data (opcional)', 1, { max: 60, valor: v.numdata, ph: 'Ex.: 26, 20/12/2006 (ou só o número, ou só a data). Vazio = automático' }),
+  ] } };
+}
 const valorDe = (i, id) => { for (const l of (i.data.components || [])) for (const c of (l.components || [])) if (c.custom_id === id) return String(c.value || ''); return ''; };
 
-// Entrada do jogador → rascunho pronto (ementa, fundamento, artigos). `ia` liga o Gemma; sem ele (ou se falhar) vale o texto como veio.
-export async function montaRascunho(env, entrada, ia) {
-  const avisos = []; let base = null, usouIA = false;
-  const e = { ementa: limpa(entrada.ementa), fundamento: limpa(entrada.fundamento), corpo: limpa(entrada.corpo), referenda: limpa(entrada.referenda), numdata: limpa(entrada.numdata) };
+// ---- Quem assina ----
+// Devolve { assinante: { nome, cargo, padrao, imagem }, referendas, avisos }. `imagem` = há assinatura enviada (assinatura.png)
+export function quemAssina(env, tipo, membro, apelido, txt, imagem) {
+  const T = TIPOS[tipo], { assina, referendas } = assinantesDe(txt), avisos = [], ehPres = ehPresidente(membro, env);
+  const presNome = env.PRESIDENTE_NOME || ATOS.PRESIDENTE_NOME;
+  let nome, cargo = '';
+  if (assina) { nome = assina.nome; cargo = assina.cargo; }
+  else if (T.presidente && ehPres) { nome = presNome; cargo = 'Presidente da República'; }
+  else nome = limpa(apelido).toUpperCase();
+  if (!nome) throw new Error('Não consegui saber quem assina. Escreva no campo "Quem assina e referenda": Nome - Cargo.');
+  if (!cargo && T.presidente && norm(nome) === norm(presNome) && ehPres) cargo = 'Presidente da República';
+  const ehOPresidente = norm(nome) === norm(ATOS.PRESIDENTE_NOME);   // a assinatura embutida é a dele
+  let padrao = false;
+  if (!imagem && ehOPresidente) { if (ehPres) padrao = true; else avisos.push('A assinatura do Presidente só é aplicada por quem tem o cargo de Presidente (ou a administração): o ato saiu só com o nome. Para assinar por outra pessoa, anexe a assinatura dela.'); }
+  if (T.estilo === 'artigos' && !autoridadeDe(tipo, cargo)) throw new Error(`Faltou o cargo de quem assina. No campo "Quem assina e referenda" escreva "Nome - Cargo" (ex.: Maria Souza - Ministra da Justiça): ${T.nome === 'Decreto' ? 'o decreto' : 'o ato'} começa com "O/A <CARGO>, no uso das atribuições...".`);
+  if (!imagem && !padrao) avisos.push('Sem imagem de assinatura: o nome sai sozinho. Para incluir a assinatura, use a opção "assinatura" do comando.');
+  return { assinante: { nome, cargo, padrao, imagem: !!imagem }, referendas, avisos };
+}
+
+// Entrada do jogador → rascunho pronto. `ia` liga o Gemma; sem ele (ou se falhar) vale o texto como veio.
+export async function montaRascunho(env, entrada, ia, { tipo = 'decreto', membro = null, apelido = '', imagem = false } = {}) {
+  if (!tipoValido(tipo)) throw new Error('Tipo de ato desconhecido: ' + tipo);
+  const T = TIPOS[tipo], avisos = []; let base = null, usouIA = false;
+  const e = { ementa: limpa(entrada.ementa), fundamento: limpa(entrada.fundamento), corpo: limpa(entrada.corpo), assinam: limpa(entrada.assinam), numdata: limpa(entrada.numdata) };
   const manual = numeroEDataManual(e.numdata); if (manual.erro) throw new Error(manual.erro);
+  const quem = quemAssina(env, tipo, membro, apelido, e.assinam, imagem);   // antes da IA: se faltar o cargo, avisa logo
   if (ia) {
-    const r = await organizaComIA(env.AI, e);
+    const r = await organizaComIA(env.AI, e, { tipo });
     if (r.ok) { base = r.dados; usouIA = true; } else avisos.push('Formatei sem a IA: ' + r.motivo + '.');
   }
-  if (!base) base = { ementa: e.ementa, fundamento: e.fundamento, artigos: artigosDe(e.corpo) };
-  if (!base.artigos.length) throw new Error('O texto do decreto está vazio.');
+  if (!base) base = { ementa: e.ementa, fundamento: e.fundamento, artigos: itensDe(e.corpo, tipo) };
+  if (!base.artigos.length) throw new Error('O texto do ato está vazio.');
   const ementa = (e.ementa || base.ementa || '').replace(/\s+/g, ' ').trim();
   if (!ementa) throw new Error('Faltou a ementa (e a IA não sugeriu uma). Escreva a ementa, por exemplo: "Dispõe sobre...".');
   if (usouIA && !e.ementa) avisos.push('A ementa foi sugerida pela IA: confira.');
-  const v = comVigencia(base.artigos);
-  if (v.acrescentou) avisos.push('Acrescentei o artigo de vigência ("entra em vigor na data de sua publicação"), que todo decreto do modelo tem.');
-  return { v: 1, tipo: 'decreto', ia: !!ia, usouIA, entrada: e, ato: { ementa: /[.!?]$/.test(ementa) ? ementa : ementa + '.', fundamento: fundamentoDe(base.fundamento || e.fundamento), artigos: v.artigos }, referendas: referendasDe(e.referenda), manual, avisos };
+  const v = comVigencia(base.artigos, tipo);
+  if (v.acrescentou) avisos.push(`Acrescentei o artigo de vigência ("${T.demo} entra em vigor na data de sua publicação"), que todo ato desse tipo tem.`);
+  return { v: 2, tipo, ia: !!ia, usouIA, entrada: e, ato: { ementa: /[.!?]$/.test(ementa) ? ementa : ementa + '.', fundamento: fundamentoDe(base.fundamento || e.fundamento, tipo), artigos: v.artigos }, referendas: quem.referendas, assinante: quem.assinante, manual, avisos: [...avisos, ...quem.avisos] };
 }
 
-// Número e data do momento: os digitados à mão (manual) valem; o que faltar vem do canal (próximo número) e do relógio do RP
-async function numeroEData(env, api, canalId, manual = {}) {
+// Número e data do momento: os digitados à mão (manual) valem; o que faltar vem do canal (próximo número da série) e do relógio do RP
+const MINIMO = { atos: 'ATOS_ULTIMO_NUMERO', mensagem: 'ATOS_ULTIMO_MENSAGEM', oficio: 'ATOS_ULTIMO_OFICIO', instrucao: 'ATOS_ULTIMO_INSTRUCAO' };
+async function numeroEData(env, api, canalId, manual = {}, tipo = 'decreto') {
   let data = manual.data;
   if (!data) { try { data = dataRP(Date.now(), lerPausa(env)); } catch (e) { throw new Error('A pausa do relógio está mal configurada: ' + e.message); } }
   if (!data) throw new Error('O relógio do RP está parado em uma pausa, sem data de RP. Digite a data à mão no botão "Nº e data" ou tente quando o RP estiver rodando.');
   let msgs = []; const r = canalId ? await api('GET', `/channels/${canalId}/messages?limit=100`) : null;
   if (r && r.ok && Array.isArray(r.json)) msgs = r.json;
-  const repetido = manual.numero && numerosDe(msgs).has(manual.numero);
-  return { numero: manual.numero || proximoNumero(msgs, env.ATOS_ULTIMO_NUMERO), data, leu: !!(r && r.ok), repetido: !!repetido };
+  const repetido = manual.numero && numerosDe(msgs, tipo).has(manual.numero);
+  return { numero: manual.numero || proximoNumero(msgs, env[MINIMO[TIPOS[tipo].seq]], tipo), data, leu: !!(r && r.ok), repetido: !!repetido };
 }
 
-const montaDoRascunho = (env, rasc, numero, data) => montaAto({ tipo: rasc.tipo, numero, data, ementa: rasc.ato.ementa, fundamento: rasc.ato.fundamento, artigos: rasc.ato.artigos, referendas: rasc.referendas, assinante: env.PRESIDENTE_NOME || ATOS.PRESIDENTE_NOME });
+const montaDoRascunho = (env, rasc, numero, data, png) => {
+  const a = rasc.assinante || { nome: env.PRESIDENTE_NOME || ATOS.PRESIDENTE_NOME, cargo: 'Presidente da República', padrao: true };
+  let imagem = null; if (a.imagem) { if (!png) throw new Error('A imagem da assinatura se perdeu. Comece de novo com o comando.'); imagem = validaAssinaturaPronta(png); imagem = { alfaPng: imagem.alfaPng, tinta: imagem.tinta }; }
+  return montaAto({ tipo: rasc.tipo, numero, data, ementa: rasc.ato.ementa, fundamento: rasc.ato.fundamento, artigos: rasc.ato.artigos, referendas: rasc.referendas, assinante: { nome: a.nome, cargo: a.cargo, padrao: !!a.padrao, imagem } });
+};
 
 // Envia/edita mensagem com arquivos (multipart). `corpo` = campos da mensagem; `arquivos` = [{ nome, bytes, tipo }]
 async function comArquivos(f, metodo, url, corpo, arquivos, cab = {}) {
@@ -69,51 +112,76 @@ async function comArquivos(f, metodo, url, corpo, arquivos, cab = {}) {
   const r = await f(url, { method: metodo, headers: { 'User-Agent': 'ArautoALRP (alrp, 1.0)', ...cab }, body: fd });
   return { ok: r.ok, status: r.status, texto: r.ok ? '' : (await r.text()).slice(0, 300) };
 }
-const enc = new TextEncoder();
-const interno = (i) => `https://discord.com/api/v10/webhooks/${i.application_id}/${i.token}/messages/@original`;
+const interno = i => `https://discord.com/api/v10/webhooks/${i.application_id}/${i.token}/messages/@original`;
+const patchJson = (f, i, corpo) => f(interno(i), { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo) });
 
-async function mostraPrevia(f, env, api, i, rasc) {
-  const { numero, data, repetido } = await numeroEData(env, api, env.ATOS_CANAL_ID || i.channel_id, rasc.manual || {});
-  const ato = montaDoRascunho(env, rasc, numero, data);
-  const pdf = await geraPdf(ato), titulo = tituloAto(rasc.tipo, numero, data);
+const anexo = (i, nome) => ((i.message && i.message.attachments) || []).find(x => x.filename === nome);
+async function baixa(f, a, quando) { const r = await f(a.url); if (!r.ok) throw new Error(`Não consegui ler ${quando} (${r.status}). Use o comando de novo.`); return r; }
+const lerRascunho = async (f, i) => { const a = anexo(i, 'rascunho.json'); if (!a) throw new Error('Não achei o rascunho nesta mensagem. Use /ato de novo.'); return (await baixa(f, a, 'o rascunho')).json(); };
+// Assinatura que veio junto na mensagem (assinatura.png), ou null
+const lerAssinatura = async (f, i) => { const a = anexo(i, 'assinatura.png'); return a ? new Uint8Array(await (await baixa(f, a, 'a assinatura')).arrayBuffer()) : null; };
+
+async function mostraPrevia(f, env, api, i, rasc, png) {
   const canal = env.ATOS_CANAL_ID || i.channel_id;
-  const texto = [`📄 **Prévia — ${titulo}**`, `*${rasc.ato.ementa}*`, '', `Confira o PDF abaixo. Ao **Publicar**, ele sai em <#${canal}> como ato da Presidência.`, (rasc.manual && (rasc.manual.numero || rasc.manual.data)) ? `Número e data: **definidos por você** (${numeroEDataTxt(rasc.manual)}); o que faltou é automático. Use **Nº e data** para mudar.` : 'Número e data: **automáticos** (próximo número do canal e data do relógio do RP, conferidos na hora de publicar). Use **Nº e data** para escolher à mão.', ...(repetido ? [`⚠️ Já existe um ato nº ${numero} publicado em <#${canal}>.`] : []), ...rasc.avisos.map(a => '⚠️ ' + a)].join('\n').slice(0, 1900);
-  const r = await comArquivos(f, 'PATCH', interno(i), { content: texto, components: BOTOES }, [{ nome: 'previa_' + nomeArquivo(rasc.tipo, numero, data), bytes: pdf, tipo: 'application/pdf' }, { nome: 'rascunho.json', bytes: enc.encode(JSON.stringify(rasc)), tipo: 'application/json' }]);
+  const { numero, data, repetido } = await numeroEData(env, api, canal, rasc.manual || {}, rasc.tipo);
+  const ato = montaDoRascunho(env, rasc, numero, data, png);
+  const pdf = await geraPdf(ato), titulo = tituloAto(rasc.tipo, numero, data), manual = rasc.manual && (rasc.manual.numero || rasc.manual.data);
+  const texto = [`📄 **Prévia — ${titulo}**`, `*${rasc.ato.ementa}*`, '', `Confira o PDF abaixo. Ao **Publicar**, ele sai em <#${canal}>, assinado por **${rasc.assinante.nome}**.`, manual ? `Número e data: **definidos por você** (${numeroEDataTxt(rasc.manual)}); o que faltou é automático. Use **Nº e data** para mudar.` : 'Número e data: **automáticos** (próximo número da série no canal e data do relógio do RP, conferidos na hora de publicar). Use **Nº e data** para escolher à mão.', ...(repetido ? [`⚠️ Já existe um ato nº ${numero} publicado em <#${canal}>.`] : []), ...rasc.avisos.map(a => '⚠️ ' + a)].join('\n').slice(0, 1900);
+  const arquivos = [{ nome: 'previa_' + nomeArquivo(rasc.tipo, numero, data), bytes: pdf, tipo: 'application/pdf' }, { nome: 'rascunho.json', bytes: enc.encode(JSON.stringify(rasc)), tipo: 'application/json' }];
+  if (png) arquivos.push({ nome: 'assinatura.png', bytes: png, tipo: 'image/png' });
+  const r = await comArquivos(f, 'PATCH', interno(i), { content: texto, components: BOTOES }, arquivos);
   if (!r.ok) throw new Error('O Discord recusou a prévia: ' + r.status + ' ' + r.texto);
 }
 
-const erroEfemero = (f, i, msg) => f(interno(i), { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ content: '❌ ' + String(msg).slice(0, 1800), components: [], attachments: [] }) });
-
-async function lerRascunho(f, i) {
-  const a = ((i.message && i.message.attachments) || []).find(x => x.filename === 'rascunho.json');
-  if (!a) throw new Error('Não achei o rascunho nesta mensagem. Use /decreto de novo.');
-  const r = await f(a.url); if (!r.ok) throw new Error('Não consegui ler o rascunho (' + r.status + '). Use /decreto de novo.');
-  return r.json();
-}
+const erroEfemero = (f, i, msg) => patchJson(f, i, { content: '❌ ' + String(msg).slice(0, 1800), components: [], attachments: [] });
 
 async function publica(f, env, api, i) {
-  const rasc = await lerRascunho(f, i), canal = env.ATOS_CANAL_ID || i.channel_id;
-  const { numero, data } = await numeroEData(env, api, canal, rasc.manual || {});
-  const ato = montaDoRascunho(env, rasc, numero, data), pdf = await geraPdf(ato), titulo = tituloAto(rasc.tipo, numero, data);
+  const rasc = await lerRascunho(f, i), png = rasc.assinante && rasc.assinante.imagem ? await lerAssinatura(f, i) : null, canal = env.ATOS_CANAL_ID || i.channel_id;
+  const { numero, data } = await numeroEData(env, api, canal, rasc.manual || {}, rasc.tipo);
+  const ato = montaDoRascunho(env, rasc, numero, data, png), pdf = await geraPdf(ato), titulo = tituloAto(rasc.tipo, numero, data);
   const msg = { content: `**${titulo}**\n*${rasc.ato.ementa}*`, allowed_mentions: { parse: [] } };
   const r = await comArquivos(f, 'POST', `${API}/channels/${canal}/messages`, msg, [{ nome: nomeArquivo(rasc.tipo, numero, data), bytes: pdf, tipo: 'application/pdf' }], { Authorization: 'Bot ' + env.DISCORD_BOT_TOKEN });
   if (!r.ok) throw new Error(r.status === 403 || r.status === 404 ? `O bot não consegue enviar em <#${canal}> (${r.status}). Dê a ele "Ver canal", "Enviar mensagens" e "Anexar arquivos" nesse canal.` : 'O Discord recusou a publicação: ' + r.status + ' ' + r.texto);
-  await f(interno(i), { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ content: `✅ **${titulo}** publicado em <#${canal}>.`, components: [], attachments: [] }) });
+  await patchJson(f, i, { content: `✅ **${titulo}** publicado em <#${canal}>.`, components: [], attachments: [] });
+}
+
+// Recebe a assinatura anexada ao comando: confere, e devolve a mensagem "Continuar" (com assinatura.png junto)
+async function recebeAssinatura(f, i, tipo, ia, anexoDiscord, origem) {
+  const r = await f(anexoDiscord.url); if (!r.ok) throw new Error('Não consegui baixar a imagem enviada (' + r.status + '). Tente anexar de novo.');
+  const bytes = new Uint8Array(await r.arrayBuffer()), ass = validaAssinaturaPronta(bytes, origem);
+  const texto = `✅ Assinatura recebida (${ass.w}×${ass.h}; tinta rgb(${ass.tinta.join(', ')})). Clique em **Continuar** para preencher o(a) **${TIPOS[tipo].nome}**.`;
+  const cont = { type: 2, style: 3, label: 'Continuar', custom_id: `ato:cont:${tipo}:${ia ? 1 : 0}` };
+  const x = await comArquivos(f, 'PATCH', interno(i), { content: texto, components: botoes(cont, B.can) }, [{ nome: 'assinatura.png', bytes, tipo: 'image/png' }]);
+  if (!x.ok) throw new Error('O Discord recusou a mensagem: ' + x.status + ' ' + x.texto);
 }
 
 // Ponto de entrada: devolve a Response da interação. As partes demoradas rodam em ctx.waitUntil.
-export async function trataAto(i, env, ctx, f, api) {
-  if (!podeAto(i.member, env)) return so_voce('Você não tem permissão para emitir decretos. Isso é do Presidente da República (ou da administração).');
-  if (i.type === 2) {   // /decreto [ia]
-    const op = (i.data.options || []).find(o => o.name === 'ia');
-    return json(formulario(op ? !!op.value : true));
+export async function trataAto(i, env, ctx, f, api, origem = '') {
+  if (!podeAto(i.member, env)) return so_voce('Você não tem permissão para emitir atos. Isso é dos membros do Executivo (ou da administração).');
+  const cid = String((i.data && i.data.custom_id) || ''), segue = fn => { ctx.waitUntil(fn().catch(async e => { console.error('arauto', e && e.message); await erroEfemero(f, i, (e && e.message) || 'Erro inesperado. Tente de novo.'); })); };
+  if (i.type === 2) {   // /ato tipo [ia] [assinatura]  ou  /decreto [ia] [assinatura]
+    const op = n => (i.data.options || []).find(o => o.name === n), tipo = i.data.name === 'decreto' ? 'decreto' : (op('tipo') && op('tipo').value), ia = op('ia') ? !!op('ia').value : true;
+    if (!tipoValido(tipo)) return so_voce('Escolha o tipo do ato: ' + Object.values(TIPOS).map(t => t.nome).join(', ') + '.');
+    const idAnexo = op('assinatura') && op('assinatura').value, a = idAnexo && i.data.resolved && i.data.resolved.attachments && i.data.resolved.attachments[idAnexo];
+    if (!idAnexo) return json(formulario(tipo, ia));
+    if (!a) return so_voce('Não consegui ler o arquivo da assinatura. Anexe de novo.');
+    if (a.size > MAX_BYTES) return so_voce(`Esse arquivo é grande demais para ser a "assinatura pronta". Abra ${origem}/assinatura, solte a imagem lá, baixe a assinatura pronta e anexe esse arquivo.`);
+    segue(() => recebeAssinatura(f, i, tipo, ia, a, origem));
+    return json({ type: 5, data: { flags: 64 } });
   }
-  const cid = String(i.data.custom_id), segue = fn => { ctx.waitUntil(fn().catch(async e => { console.error('arauto', e && e.message); await erroEfemero(f, i, (e && e.message) || 'Erro inesperado. Tente de novo.'); })); };
+  if (i.type === 3 && cid.startsWith('ato:cont:')) { const [, , tipo, ia] = cid.split(':'); return tipoValido(tipo) ? json(formulario(tipo, ia === '1')) : so_voce('Tipo de ato desconhecido.'); }
   if (i.type === 5 && cid.startsWith('ato:form:')) {   // formulário enviado (novo ou editado)
-    const ia = cid.endsWith(':1'), entrada = { ementa: valorDe(i, 'ementa'), fundamento: valorDe(i, 'fundamento'), corpo: valorDe(i, 'corpo'), referenda: valorDe(i, 'referenda'), numdata: valorDe(i, 'numdata') };
-    if (!limpa(entrada.corpo)) return so_voce('O texto do decreto não pode ficar vazio.');
+    const [, , tipo, ia] = cid.split(':');
+    if (!tipoValido(tipo)) return so_voce('Tipo de ato desconhecido. Use /ato de novo.');
+    const entrada = { ementa: valorDe(i, 'ementa'), fundamento: valorDe(i, 'fundamento'), corpo: valorDe(i, 'corpo'), assinam: valorDe(i, 'assinam'), numdata: valorDe(i, 'numdata') };
+    if (!limpa(entrada.corpo)) return so_voce('O texto do ato não pode ficar vazio.');
     const nd = numeroEDataManual(entrada.numdata); if (nd.erro) return so_voce('❌ ' + nd.erro + ' (campo "Nº e data"). Use Editar para corrigir; nada foi publicado.');
-    segue(async () => { const rasc = await montaRascunho(env, entrada, ia); await mostraPrevia(f, env, api, i, rasc); });
+    segue(async () => {
+      const png = anexo(i, 'assinatura.png') ? await lerAssinatura(f, i) : null;
+      if (png) validaAssinaturaPronta(png, origem);
+      const rasc = await montaRascunho(env, entrada, ia === '1', { tipo, membro: i.member, apelido: apelidoDe(i), imagem: !!png });
+      await mostraPrevia(f, env, api, i, rasc, png);
+    });
     return json({ type: i.message ? 6 : 5, data: i.message ? undefined : { flags: 64 } });
   }
   if (i.type === 3 && cid === 'ato:can') return json({ type: 7, data: { content: 'Cancelado. Nada foi publicado.', components: [], attachments: [] } });
@@ -121,7 +189,7 @@ export async function trataAto(i, env, ctx, f, api) {
   if (i.type === 3 && cid === 'ato:nd') {   // botão "Nº e data": janelinha só com esses dois campos
     try {
       const rasc = await lerRascunho(f, i), m = rasc.manual || {};
-      return json({ type: 9, data: { custom_id: 'ato:ndform', title: 'Número e data do decreto', components: [
+      return json({ type: 9, data: { custom_id: 'ato:ndform', title: 'Número e data do ato', components: [
         campo('numero', 'Número (vazio = automático)', 1, { max: 4, valor: m.numero, ph: 'Ex.: 26' }),
         campo('data', 'Data dd/mm/aaaa (vazio = relógio do RP)', 1, { max: 10, valor: m.data ? numeroEDataTxt({ data: m.data }) : '', ph: 'Ex.: 20/12/2006' }),
       ] } });
@@ -131,11 +199,11 @@ export async function trataAto(i, env, ctx, f, api) {
     const num = limpa(valorDe(i, 'numero')), dat = limpa(valorDe(i, 'data')), m = numeroEDataManual([num, dat].filter(Boolean).join(', '));
     if (m.erro) return so_voce('❌ ' + m.erro);
     if (num && !/^\d{1,4}$/.test(num)) return so_voce('❌ O número deve conter só dígitos (ex.: 26).');
-    segue(async () => { const rasc = await lerRascunho(f, i); rasc.manual = m; rasc.entrada.numdata = numeroEDataTxt(m); await mostraPrevia(f, env, api, i, rasc); });
+    segue(async () => { const rasc = await lerRascunho(f, i); rasc.manual = m; rasc.entrada.numdata = numeroEDataTxt(m); await mostraPrevia(f, env, api, i, rasc, rasc.assinante && rasc.assinante.imagem ? await lerAssinatura(f, i) : null); });
     return json({ type: 6 });
   }
   if (i.type === 3 && cid === 'ato:edit') {
-    try { const rasc = await lerRascunho(f, i); return json(formulario(rasc.ia, rasc.entrada)); } catch (e) { return so_voce('❌ ' + e.message); }
+    try { const rasc = await lerRascunho(f, i); return json(formulario(rasc.tipo || 'decreto', rasc.ia, rasc.entrada)); } catch (e) { return so_voce('❌ ' + e.message); }
   }
   return so_voce('Comando não reconhecido.');
 }
