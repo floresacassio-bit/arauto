@@ -1,0 +1,71 @@
+// Regras do ato (decreto, e depois portaria): texto, numeração, data e fórmula final. Nada aqui chama o Discord nem a IA.
+import { extensoRP } from '../tempo.js';
+
+export const TIPOS = {
+  decreto: { nome: 'Decreto', maiusc: 'DECRETO', demonstrativo: 'Este Decreto', autoridade: 'O PRESIDENTE DA REPÚBLICA', verbo: 'decreta' },
+};
+
+// Ano da Independência (1822) e da República (1889) contados como no modelo: 2006 → 185º e 118º
+export const independencia = ano => ano - 1821;
+export const republica = ano => ano - 1888;
+
+const p2 = n => String(n).padStart(2, '0');
+export const numeroTxt = n => p2(n);
+export const tituloAto = (tipo, numero, data) => `${TIPOS[tipo].maiusc} N° ${numeroTxt(numero)}, DE ${extensoRP(data).toUpperCase()}.`;
+export const fechoAto = data => `Brasília, ${extensoRP(data)}; ${independencia(data.ano)}º da Independência e ${republica(data.ano)}º da República.`;
+// decreto_n + número (2 dígitos) + data sem barras, como nos arquivos do jogo: decreto_n2510032006.pdf
+export const nomeArquivo = (tipo, numero, data) => `${tipo}_n${numeroTxt(numero)}${p2(data.dia)}${p2(data.mes)}${data.ano}.pdf`;
+
+// Limpa o texto digitado: espaços, quebras e caracteres de controle
+export const limpa = t => String(t ?? '').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u200b\u00ad]/g, '').replace(/\r\n?/g, '\n').replace(/[ \t]+/g, ' ').replace(/ ?\n ?/g, '\n').trim();
+const uma = t => limpa(t).replace(/\s*\n\s*/g, ' ');
+
+// Frase do preâmbulo depois de "O PRESIDENTE DA REPÚBLICA,": termina sempre em "decreta:" ou "resolve:"
+export function fundamento(txt, tipo = 'decreto') {
+  let f = uma(txt).replace(/^o\s+presidente\s+da\s+rep[uú]blica\s*,?\s*/i, '');
+  if (!f) return `no uso de suas atribuições constitucionais, ${TIPOS[tipo].verbo}:`;
+  f = f.replace(/[\s.;,]+$/, '');
+  if (/:$/.test(f)) return f;
+  if (/(decreta|resolve)$/i.test(f)) return f + ':';
+  return f + ', ' + TIPOS[tipo].verbo + ':';
+}
+
+// Corpo → lista de artigos. Se o jogador já escreveu "Art. 1º ...", respeita; senão, o texto inteiro vira o Art. 1º.
+// Parágrafos (§), incisos e alíneas que vierem em linhas próprias ficam como linhas do mesmo artigo.
+export function artigosDe(corpo) {
+  const linhas = limpa(corpo).split('\n').map(l => l.trim()).filter(Boolean);
+  const arts = [];
+  for (const l of linhas) {
+    const m = /^art(?:igo)?\.?\s*(\d+)\s*[º°o.\-–—:]*\s*(.*)$/i.exec(l);
+    if (m) arts.push({ texto: m[2].trim(), extras: [] });
+    else if (arts.length && /^(§|par[áa]grafo\s+[úu]nico|[IVXLC]+\s*[-–—.)]|[a-z]\)|\d+\s*[-–—.)]|[-–—•*])/i.test(l)) arts[arts.length - 1].extras.push(l.replace(/^[-•*]\s*/, ''));
+    else if (arts.length) arts[arts.length - 1].texto += ' ' + l;
+    else arts.push({ texto: l, extras: [] });
+  }
+  return arts.filter(a => a.texto || a.extras.length);
+}
+
+// Garante o artigo de vigência no fim (todo decreto do modelo tem)
+export function comVigencia(artigos, tipo = 'decreto') {
+  if (artigos.some(a => /entra(m)? em vigor|vig[êe]ncia/i.test(a.texto + ' ' + a.extras.join(' ')))) return { artigos, acrescentou: false };
+  return { artigos: [...artigos, { texto: `${TIPOS[tipo].demonstrativo} entra em vigor na data de sua publicação.`, extras: [] }], acrescentou: true };
+}
+
+// Prefixo do artigo: "Art. 1°" até o 9; "Art. 10." do 10 em diante
+export const prefixoArt = n => n < 10 ? `Art. ${n}°` : `Art. ${n}.`;
+
+// Referenda: uma pessoa por linha, "Nome - Cargo" (ou "Nome, Cargo" / "Nome — Cargo")
+export function referendas(txt) {
+  return limpa(txt).split('\n').map(l => l.trim()).filter(Boolean).map(l => { const m = /^(.+?)\s*(?:\s[-–—]\s|,\s)\s*(.+)$/.exec(l); return m ? { nome: m[1].trim().toUpperCase(), cargo: m[2].trim() } : { nome: l.toUpperCase(), cargo: '' }; });
+}
+
+// Próximo número: a maior numeração já publicada (arquivos decreto_nNNDDMMAAAA e títulos "DECRETO N° NN") mais um.
+// `mensagens` = lista do Discord; `minimo` = último número já usado, vindo da configuração (vale se o canal estiver vazio).
+export function proximoNumero(mensagens, minimo = 0) {
+  let max = Number(minimo) || 0;
+  for (const m of mensagens || []) {
+    for (const a of m.attachments || []) { const x = /^(?:decreto|portaria)_n(\d{2,})(\d{8})\./i.exec(a.filename || ''); if (x) max = Math.max(max, parseInt(x[1], 10)); }
+    const t = /(?:DECRETO|PORTARIA)\s+N[°º]\s*(\d+)/i.exec(m.content || ''); if (t) max = Math.max(max, parseInt(t[1], 10));
+  }
+  return max + 1;
+}
