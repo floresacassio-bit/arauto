@@ -3,6 +3,7 @@ import { assinaturaValida, criaApi } from './discord.js';
 import { AVISO_PUBLICO } from './config.js';
 import { podeUsar, registrar, trocarPersonagem, alterarApelido } from './membros.js';
 import { listaCidadaos, montaPagina } from './cidadania.js';
+import { ehInteracaoDeAto, trataAto } from './atos/fluxo.js';
 
 const json = o => new Response(JSON.stringify(o), { headers: { 'content-type': 'application/json' } });
 const so_voce = content => json({ type: 4, data: { content, flags: 64 } });   // resposta que só quem clicou vê
@@ -26,6 +27,7 @@ export async function trataInteracao(req, env, ctx, f = fetch) {
   const i = JSON.parse(corpo);
   if (i.type === 1) return json({ type: 1 });                              // o Discord testa o endereço com um "ping"
   if (!i.guild_id) return so_voce('Este comando só funciona dentro do servidor.');
+  if (ehInteracaoDeAto(i)) return trataAto(i, env, ctx, f, criaApi(env, f));   // /decreto: tem a sua própria regra de permissão (Presidente ou administração)
   if (!podeUsar(i.member)) return so_voce('Você não tem permissão para usar este comando. Ele é da administração.');
   const api = criaApi(env, f), publico = env.AVISO_PUBLICO ? String(env.AVISO_PUBLICO) === 'true' : AVISO_PUBLICO;
   const tarefa = (fn) => { ctx.waitUntil(fn().then(r => responde(f, i, fim(r))).catch(e => { console.error('arauto', e && e.message); return responde(f, i, '❌ Erro inesperado. Tente de novo; se repetir, avise o responsável pelo bot.'); })); return json({ type: 5, data: { flags: 64 } }); };

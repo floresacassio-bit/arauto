@@ -32,3 +32,26 @@ Variáveis em `wrangler.jsonc` → `vars` (o Cloudflare publica sozinho depois d
 - **Retomada:** a partir de `RESUMED_AT` o relógio continua **da data congelada**; todo o tempo real parado (de `FROZEN_AT` até `RESUMED_AT`) é descontado, então a data **não pula** para onde "teria" chegado. Vale `RESUMED_AT` no futuro: fica congelado até lá e volta sozinho. A parte do tempo parado que já cai em `PAUSAS`/`RECESSOS` de `dados.js` não é descontada duas vezes.
 - Configuração incompleta (por exemplo `PAUSED="false"` com `FROZEN_AT` e sem `RESUMED_AT`) gera erro claro em `/atualizar` e **não renomeia nada**.
 - Só uma pausa manual por vez. O site de datas e o PJe usam a mesma regra e **não** leem essas variáveis.
+
+## Decretos (`/decreto`)
+
+O Presidente (ou a administração) cria um decreto no modelo do **Decreto nº 25** (brasão, título, ementa em vermelho, artigos, data e assinatura na 2ª página).
+
+**Como funciona**
+1. `/decreto` abre um formulário: ementa (opcional), fundamento legal (opcional), texto (os artigos) e referenda (opcional).
+2. O bot responde **só para quem pediu** com a **prévia em PDF** e os botões **Publicar**, **Editar** e **Cancelar**.
+3. **Publicar** posta o PDF no canal dos atos, com o título e a ementa na mensagem.
+
+**Número e data**: o número é o maior já publicado no canal (arquivos `decreto_nNNDDMMAAAA.pdf` e títulos "DECRETO N° NN") mais um; decreto e portaria dividem a mesma sequência. A data é a do relógio do RP (congelada, se o RP estiver pausado). A fórmula final usa `ano − 1821` (Independência) e `ano − 1888` (República). Não há banco de dados: o rascunho viaja dentro da mensagem de prévia.
+
+**IA (Gemma, `@cf/google/gemma-4-26b-a4b-it`)**: só organiza a forma (separa em artigos, sugere a ementa, corrige a linguagem). O código descarta a resposta se ela trouxer número que o jogador não escreveu, se for longa demais ou se não vier em JSON, e então formata o texto como veio. `/decreto ia:false` liga o modo sem IA. A cota gratuita é de 10 mil neurons por dia; acabou, o bot continua funcionando sem a IA. O artigo de vigência ("entra em vigor na data de sua publicação") é acrescentado por código quando falta.
+
+**Configuração** (`wrangler.jsonc` → `vars`):
+- `ATOS_CANAL_ID`: canal onde os atos saem (sem ele, sai no canal em que o comando foi usado). O bot precisa de "Ver canal", "Enviar mensagens" e "Anexar arquivos" nele.
+- `CARGO_PRESIDENTE_ID`: ID do cargo do Presidente (sem ele, só a administração usa).
+- `ATOS_ULTIMO_NUMERO`: último número já usado (vale quando o canal ainda não tem nenhum ato). Ex.: `"25"` → o próximo é o 26.
+- `PRESIDENTE_NOME` (opcional): nome na assinatura; o padrão está em `src/config.js`.
+
+Depois de publicar o código, abra `/instalar` uma vez para registrar o novo comando.
+
+**Ainda não feito**: portaria (falta o modelo), assinatura do referendante e saída em `.docx`.

@@ -20,3 +20,8 @@ export const EMOJI_OK = '✅';
 
 // Aviso público no canal ("@fulano teve o registro aprovado"). false = só você vê a confirmação; a ficha continua recebendo o ✅.
 export const AVISO_PUBLICO = false;
+
+// Atos oficiais (/decreto). Os IDs também podem vir de variáveis em wrangler.jsonc (CARGO_PRESIDENTE_ID, ATOS_CANAL_ID, ATOS_ULTIMO_NUMERO).
+export const ATOS = {
+  PRESIDENTE_NOME: 'JOSÉ SARNEY DE ARAÚJO COSTA',   // assinatura do decreto (e a imagem da assinatura do modelo)
+};
