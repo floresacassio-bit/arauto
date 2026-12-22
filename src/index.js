@@ -5,6 +5,7 @@ import { lerPausa } from './pausa.js';
 import { trataInteracao } from './interacoes.js';
 import { criaApi, erroTxt } from './discord.js';
 import { COMANDOS } from './comandos.js';
+import { PAGINA } from './atos/ferramenta.js';
 import { atualizaCanalAno, nomeDoCanalAno } from './ano.js';
 
 const API = 'https://discord.com/api/v10';
@@ -51,6 +52,8 @@ export default {
     const url = new URL(req.url), txt = t => new Response(t + '\n', { headers: { 'content-type': 'text/plain; charset=utf-8' } });
     // Endereço que o Discord chama quando alguém usa os comandos (cadastre em "Interactions Endpoint URL" no portal do Discord)
     if (url.pathname === '/interacoes' && req.method === 'POST') return trataInteracao(req, env, ctx);
+    // /assinatura: página para preparar a imagem da assinatura (roda no navegador de quem abre)
+    if (url.pathname === '/assinatura') return new Response(PAGINA, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } });
     // /instalar: registra os comandos de clique direito no servidor (abra uma vez, e de novo só se os comandos mudarem)
     if (url.pathname === '/instalar') {
       if (Date.now() - ultimaForca < 20e3) return txt('Aguarde alguns segundos e tente de novo.');

@@ -4,5 +4,13 @@ export const COMANDOS = [
   { name: 'Trocar personagem', type: 3, contexts: [0] },
   { name: 'Alterar apelido', type: 2, contexts: [0] },   // clique direito numa pessoa (lista de membros ou nome numa mensagem) → Apps
   { name: 'cidadaos', description: 'Lista quem tem o cargo Cidadania Brasileira, com o nome no servidor', type: 1, contexts: [0], options: [{ type: 5, name: 'publico', description: 'Mostrar a lista para todos no canal (padrão: só para você)', required: false }] },
-  { name: 'decreto', description: 'Cria um decreto da Presidência no modelo oficial, com prévia em PDF antes de publicar', type: 1, contexts: [0], options: [{ type: 5, name: 'ia', description: 'Usar a IA para organizar o texto em artigos (padrão: sim)', required: false }] },
+  { name: 'ato', description: 'Cria um ato do Executivo (decreto, portaria, mensagem...) com prévia em PDF antes de publicar', type: 1, contexts: [0], options: [
+    { type: 3, name: 'tipo', description: 'Tipo do ato', required: true, choices: [{ name: 'Decreto', value: 'decreto' }, { name: 'Portaria', value: 'portaria' }, { name: 'Mensagem', value: 'mensagem' }, { name: 'Ofício', value: 'oficio' }, { name: 'Instrução Normativa', value: 'instrucao' }] },
+    { type: 5, name: 'ia', description: 'Usar a IA para organizar o texto (padrão: sim)', required: false },
+    { type: 11, name: 'assinatura', description: 'Assinatura pronta (gere em /assinatura, no site do bot). Sem ela, sai só o nome.', required: false },
+  ] },
+  { name: 'decreto', description: 'Atalho para /ato com tipo Decreto', type: 1, contexts: [0], options: [
+    { type: 5, name: 'ia', description: 'Usar a IA para organizar o texto em artigos (padrão: sim)', required: false },
+    { type: 11, name: 'assinatura', description: 'Assinatura pronta (gere em /assinatura, no site do bot). Sem ela, sai só o nome.', required: false },
+  ] },
 ];

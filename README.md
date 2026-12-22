@@ -33,25 +33,34 @@ Variáveis em `wrangler.jsonc` → `vars` (o Cloudflare publica sozinho depois d
 - Configuração incompleta (por exemplo `PAUSED="false"` com `FROZEN_AT` e sem `RESUMED_AT`) gera erro claro em `/atualizar` e **não renomeia nada**.
 - Só uma pausa manual por vez. O site de datas e o PJe usam a mesma regra e **não** leem essas variáveis.
 
-## Decretos (`/decreto`)
+## Atos do Executivo (`/ato` e `/decreto`)
 
-O Presidente (ou a administração) cria um decreto no modelo do **Decreto nº 25** (brasão, título, ementa em vermelho, artigos, data e assinatura na 2ª página).
+Qualquer pessoa do Executivo cria um ato no modelo do **Decreto nº 25** (brasão, título, ementa em vermelho, texto, data e assinatura na 2ª página). Tipos: **decreto**, **portaria**, **mensagem**, **ofício** e **instrução normativa** (`/ato tipo:...`; `/decreto` é o atalho para o decreto). Decreto, portaria e instrução normativa têm artigos ("Art. 1°") e começam com "O/A <CARGO>, no uso de suas atribuições, decreta/resolve:"; mensagem e ofício são texto corrido (um parágrafo por linha, sem "Art."). Decreto e mensagem fecham com "Brasília, data; Nº da Independência e Nº da República"; os demais, com "Brasília, data.". Para criar outro tipo, acrescente uma linha na tabela `TIPOS` de `src/atos/modelo.js`.
+
+**Quem pode usar**: administração, quem tem `CARGO_PRESIDENTE_ID` e quem tem algum cargo de `CARGOS_EXECUTIVO_IDS` (IDs separados por vírgula). Só o Presidente e a administração usam a assinatura embutida do Presidente (José Sarney).
 
 **Como funciona**
-1. `/decreto` abre um formulário: ementa (opcional), fundamento legal (opcional), texto (os artigos) e referenda (opcional).
-2. O bot responde **só para quem pediu** com a **prévia em PDF** e os botões **Publicar**, **Editar** e **Cancelar**.
-3. **Publicar** posta o PDF no canal dos atos, com o título e a ementa na mensagem.
+1. `/ato tipo:Portaria` (opções: `ia`, `assinatura`) abre um formulário: ementa (opcional), fundamento (opcional), texto, **quem assina e referenda** e Nº e data (opcional).
+2. O bot responde **só para quem pediu** com a **prévia em PDF** e os botões **Publicar**, **Editar**, **Nº e data** e **Cancelar**.
+3. **Publicar** posta o PDF no canal dos atos, com o título e a ementa na mensagem. O arquivo se chama `decreto_n2510032006.pdf` (tipo, `_n`, número com 2 dígitos e data sem barras).
 
-**Número e data**: automáticos por padrão. Dá para digitar à mão, no campo "Nº e data" do formulário ou no botão **Nº e data** da prévia (`26`, `20/12/2006` ou `26, 20/12/2006`; vazio volta ao automático), e a prévia avisa se o número já existe no canal. O automático: o número é o maior já publicado no canal (arquivos `decreto_nNNDDMMAAAA.pdf` e títulos "DECRETO N° NN") mais um; decreto e portaria dividem a mesma sequência. A data é a do relógio do RP (congelada, se o RP estiver pausado). A fórmula final usa `ano − 1821` (Independência) e `ano − 1888` (República). Não há banco de dados: o rascunho viaja dentro da mensagem de prévia.
+**Quem assina**: na 1ª linha do campo, `Nome - Cargo` (ex.: `Maria Souza - Ministra da Justiça`); o cargo define o "A MINISTRA DA JUSTIÇA" do começo. Linhas seguintes (ou `Referenda: Nome - Cargo`) são referendas. Vazio = o Presidente, nos atos dele (decreto e mensagem), ou o seu apelido no servidor. Nos atos com artigos o cargo é obrigatório.
 
-**IA (Gemma, `@cf/google/gemma-4-26b-a4b-it`)**: só organiza a forma (separa em artigos, sugere a ementa, corrige a linguagem). O código descarta a resposta se ela trouxer número que o jogador não escreveu, se for longa demais ou se não vier em JSON, e então formata o texto como veio. A IA tem 20 segundos para responder (o Worker só pode trabalhar uns 30 s depois de responder ao Discord); o pedido desliga o "raciocínio" do modelo e, se a IA falhar, a prévia diz o motivo. `/decreto ia:false` liga o modo sem IA. A cota gratuita é de 10 mil neurons por dia; acabou, o bot continua funcionando sem a IA. O artigo de vigência ("entra em vigor na data de sua publicação") é acrescentado por código quando falta.
+**Assinatura em imagem**: sem imagem, o nome sai sozinho. Para incluir a assinatura, abra **`/assinatura` no site do bot** (`https://arauto-alrp.<conta>.workers.dev/assinatura`), solte a imagem (PNG ou JPG, em fundo branco ou transparente), baixe a "assinatura pronta" e anexe na opção `assinatura` do comando. O bot confere o arquivo, devolve um botão **Continuar** e usa a imagem na prévia e na publicação. Por que fora do bot: no plano gratuito da Cloudflare cada pedido tem só 10 ms de CPU e abrir uma foto gasta muito mais; a página faz a conta no navegador de quem a abre (a imagem não sobe para servidor nenhum). Os modelos de IA da Cloudflare não têm remoção de fundo, então o fundo sai por cálculo direto (luminância contra o fundo local, que cobre sombras): funciona com papel claro e tinta escura; fundo colorido é recusado com explicação.
+
+**Número e data**: automáticos por padrão. Dá para digitar à mão, no campo "Nº e data" do formulário ou no botão **Nº e data** da prévia (`26`, `20/12/2006` ou `26, 20/12/2006`; vazio volta ao automático), e a prévia avisa se o número já existe no canal. O automático: o número é o maior já publicado no canal (arquivos `tipo_nNNDDMMAAAA.pdf` e títulos "TIPO N° NN") mais um. **Séries**: decreto e portaria dividem a mesma; mensagem, ofício e instrução normativa têm a sua cada um. A data é a do relógio do RP (congelada, se o RP estiver pausado). A fórmula final usa `ano − 1821` (Independência) e `ano − 1888` (República). Não há banco de dados: o rascunho e a assinatura viajam dentro da mensagem de prévia.
+
+**IA (Gemma, `@cf/google/gemma-4-26b-a4b-it`)**: só organiza a forma (separa em artigos ou parágrafos, sugere a ementa, corrige a linguagem). O código descarta a resposta se ela trouxer número que o jogador não escreveu, se for longa demais ou se não vier em JSON, e então formata o texto como veio. A IA tem 20 segundos para responder (o Worker só pode trabalhar uns 30 s depois de responder ao Discord); o pedido desliga o "raciocínio" do modelo e, se a IA falhar, a prévia diz o motivo. `ia:false` liga o modo sem IA. A cota gratuita é de 10 mil neurons por dia; acabou, o bot continua funcionando sem a IA. O artigo de vigência ("Este Decreto/Esta Portaria entra em vigor na data de sua publicação") é acrescentado por código quando falta (só nos tipos com artigos).
+
+**PDF leve**: o PDF é escrito à mão (`src/atos/pdfmin.js`), sem biblioteca, em cerca de 2 a 11 ms de CPU, para caber nos 10 ms do plano gratuito. `pdf-lib` só é usado nos testes, para conferir o arquivo.
 
 **Configuração** (`wrangler.jsonc` → `vars`):
 - `ATOS_CANAL_ID`: canal onde os atos saem (sem ele, sai no canal em que o comando foi usado). O bot precisa de "Ver canal", "Enviar mensagens" e "Anexar arquivos" nele.
-- `CARGO_PRESIDENTE_ID`: ID do cargo do Presidente (sem ele, só a administração usa).
-- `ATOS_ULTIMO_NUMERO`: último número já usado (vale quando o canal ainda não tem nenhum ato). Ex.: `"25"` → o próximo é o 26.
-- `PRESIDENTE_NOME` (opcional): nome na assinatura; o padrão está em `src/config.js`.
+- `CARGO_PRESIDENTE_ID`: ID do cargo do Presidente (sem ele, só a administração usa a assinatura do Presidente).
+- `CARGOS_EXECUTIVO_IDS`: IDs dos cargos do Executivo que podem usar `/ato`, separados por vírgula (ministros etc.).
+- `ATOS_ULTIMO_NUMERO`: último número de decreto/portaria já usado (vale quando o canal ainda não tem nenhum ato). Ex.: `"25"` → o próximo é o 26. Também existem `ATOS_ULTIMO_MENSAGEM`, `ATOS_ULTIMO_OFICIO` e `ATOS_ULTIMO_INSTRUCAO`.
+- `PRESIDENTE_NOME` (opcional): nome padrão de quem assina decreto e mensagem; o padrão está em `src/config.js`.
 
-Depois de publicar o código, abra `/instalar` uma vez para registrar o novo comando.
+Depois de publicar o código, abra `/instalar` uma vez para registrar os comandos novos (`ato` e `decreto`).
 
 **Ainda não feito**: portaria (falta o modelo), assinatura do referendante e saída em `.docx`.
