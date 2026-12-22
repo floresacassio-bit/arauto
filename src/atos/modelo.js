@@ -69,3 +69,26 @@ export function proximoNumero(mensagens, minimo = 0) {
   }
   return max + 1;
 }
+
+// Número e/ou data digitados à mão: "26", "20/12/2006", "26, 20/12/2006", "nº 26 de 20 de dezembro de 2006"...
+const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+const semAcento = t => String(t).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+export function dataValida(ano, mes, dia) { const d = new Date(Date.UTC(ano, mes - 1, dia)); return ano >= 1900 && ano <= 2100 && d.getUTCFullYear() === ano && d.getUTCMonth() === mes - 1 && d.getUTCDate() === dia; }
+// Devolve { numero?, data?, erro? }. Vazio = tudo automático.
+export function numeroEDataManual(txt) {
+  let t = limpa(txt); if (!t) return {};
+  const r = {};
+  let m = /(\d{1,2})\s*[\/.\-]\s*(\d{1,2})\s*[\/.\-]\s*(\d{4})/.exec(t);
+  if (m) { r.data = { dia: +m[1], mes: +m[2], ano: +m[3] }; t = t.replace(m[0], ' '); }
+  else {
+    m = new RegExp('(\\d{1,2})\\s*(?:º|°|o)?\\s*de\\s+(' + MESES.map(semAcento).join('|') + ')\\s+de\\s+(\\d{4})', 'i').exec(semAcento(t));
+    if (m) { r.data = { dia: +m[1], mes: MESES.map(semAcento).indexOf(m[2]) + 1, ano: +m[3] }; t = (t.slice(0, m.index) + ' ' + t.slice(m.index + m[0].length)); }
+  }
+  if (r.data && !dataValida(r.data.ano, r.data.mes, r.data.dia)) return { erro: `A data ${String(r.data.dia).padStart(2, '0')}/${String(r.data.mes).padStart(2, '0')}/${r.data.ano} não existe. Use o formato dd/mm/aaaa.` };
+  const n = /\d+/.exec(t.replace(/^[^\d]*?(n[º°o.]*|numero|número)\s*/i, ''));
+  if (n) { r.numero = parseInt(n[0], 10); if (!(r.numero >= 1 && r.numero <= 9999)) return { erro: 'O número do decreto precisa estar entre 1 e 9999.' }; }
+  else if (!r.data) return { erro: 'Não entendi o número/data. Exemplos: "26", "20/12/2006" ou "26, 20/12/2006".' };
+  return r;
+}
+export const numeroEDataTxt = m => [m && m.numero ? String(m.numero) : '', m && m.data ? `${String(m.data.dia).padStart(2, '0')}/${String(m.data.mes).padStart(2, '0')}/${m.data.ano}` : ''].filter(Boolean).join(', ');
+export const numerosDe = mensagens => { const s = new Set(); for (const m of mensagens || []) { for (const a of m.attachments || []) { const x = /^(?:decreto|portaria)_n(\d{2,})(\d{8})\./i.exec(a.filename || ''); if (x) s.add(parseInt(x[1], 10)); } const t = /(?:DECRETO|PORTARIA)\s+N[°º]\s*(\d+)/i.exec(m.content || ''); if (t) s.add(parseInt(t[1], 10)); } return s; };
