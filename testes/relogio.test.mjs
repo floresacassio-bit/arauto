@@ -21,3 +21,12 @@ test('/atualizar mostra erro com dica quando o Discord nega', async () => {
   try { const r = await app.fetch(new Request('https://x/atualizar'), env); const t = await r.text(); assert.match(t, /ERRO/); assert.match(t, /Gerenciar canais/); } finally { globalThis.fetch = f0; }
 });
 test('página inicial não mexe no Discord', async () => { const r = await app.fetch(new Request('https://x/'), env); assert.match(await r.text(), /no ar/); });
+
+test('/data-rp: devolve a data do RP em JSON (congelada, vem da pausa manual)', async () => {
+  const { default: w } = await import('../src/index.js');
+  const r = await w.fetch(new Request('https://x/data-rp'), { PAUSED: 'true', FROZEN_AT: '2026-12-09T21:00:00-03:00' }, {});
+  const j = await r.json();
+  assert.equal(r.status, 200); assert.equal(j.tipo, 'congelado'); assert.match(j.data, /^\d\d\/\d\d\/\d{4}$/);
+  const ruim = await w.fetch(new Request('https://x/data-rp'), { PAUSED: 'true' }, {});
+  assert.equal(ruim.status, 500);
+});

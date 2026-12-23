@@ -52,6 +52,11 @@ export default {
     const url = new URL(req.url), txt = t => new Response(t + '\n', { headers: { 'content-type': 'text/plain; charset=utf-8' } });
     // Endereço que o Discord chama quando alguém usa os comandos (cadastre em "Interactions Endpoint URL" no portal do Discord)
     if (url.pathname === '/interacoes' && req.method === 'POST') return trataInteracao(req, env, ctx);
+    // /data-rp: a data do RP agora (JSON). O bot do Orkut lê daqui, para a Tabela de Tempo ficar em um lugar só.
+    if (url.pathname === '/data-rp') {
+      let e; try { e = estado(Date.now(), lerPausa(env)); } catch (x) { return new Response(JSON.stringify({ data: null, erro: x.message }), { status: 500, headers: { 'content-type': 'application/json' } }); }
+      return new Response(JSON.stringify({ data: e.data ? fmtRP(e.data) : null, tipo: e.tipo }), { headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
+    }
     // /assinatura: página para preparar a imagem da assinatura (roda no navegador de quem abre)
     if (url.pathname === '/assinatura') return new Response(PAGINA, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } });
     // /instalar: registra os comandos de clique direito no servidor (abra uma vez, e de novo só se os comandos mudarem)
