@@ -4,6 +4,7 @@ import { AVISO_PUBLICO } from './config.js';
 import { podeUsar, registrar, trocarPersonagem, alterarApelido } from './membros.js';
 import { listaCidadaos, montaPagina } from './cidadania.js';
 import { ehInteracaoDeAto, trataAto } from './atos/fluxo.js';
+import { extraiFonte, salvaNoGithub } from './fontes.js';
 
 const json = o => new Response(JSON.stringify(o), { headers: { 'content-type': 'application/json' } });
 const so_voce = content => json({ type: 4, data: { content, flags: 64 } });   // resposta que só quem clicou vê
@@ -19,6 +20,13 @@ async function mostraLista(f, api, i, pagina) {
   const corpo = r.ok ? montaPagina(r.lista, pagina) : { content: '❌ ' + r.erro, components: [] };
   await f(`https://discord.com/api/v10/webhooks/${i.application_id}/${i.token}/messages/@original`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo) });
 }
+// Resposta final do /extrair: texto e o arquivo .md anexado (só quem pediu vê)
+async function respondeComArquivo(f, i, texto, nome, conteudo) {
+  const fd = new FormData();
+  fd.append('payload_json', JSON.stringify({ content: texto.slice(0, 1900), attachments: conteudo ? [{ id: 0, filename: nome }] : [], allowed_mentions: { parse: [] } }));
+  if (conteudo) fd.append('files[0]', new Blob([conteudo], { type: 'text/markdown' }), nome);
+  await f(`https://discord.com/api/v10/webhooks/${i.application_id}/${i.token}/messages/@original`, { method: 'PATCH', body: fd });
+}
 const fim = (r) => r.ok ? ['✅ ' + r.resumo, ...r.avisos.map(a => '⚠️ ' + a)].join('\n') : '❌ ' + r.erro;
 
 export async function trataInteracao(req, env, ctx, f = fetch) {
@@ -32,6 +40,21 @@ export async function trataInteracao(req, env, ctx, f = fetch) {
   const api = criaApi(env, f), publico = env.AVISO_PUBLICO ? String(env.AVISO_PUBLICO) === 'true' : AVISO_PUBLICO;
   const tarefa = (fn) => { ctx.waitUntil(fn().then(r => responde(f, i, fim(r))).catch(e => { console.error('arauto', e && e.message); return responde(f, i, '❌ Erro inesperado. Tente de novo; se repetir, avise o responsável pelo bot.'); })); return json({ type: 5, data: { flags: 64 } }); };
 
+  if (i.type === 2 && i.data.type === 1 && i.data.name === 'extrair') {   // /extrair link quantas
+    const op = Object.fromEntries((i.data.options || []).map(o => [o.name, o.value]));
+    ctx.waitUntil((async () => {
+      try {
+        const fonte = await extraiFonte(api, env, op.link, { quantas: op.quantas, servidor: i.guild_id, f });
+        const g = await salvaNoGithub(env, fonte, { f });
+        const nome = (g.caminho ? g.caminho.split('/').pop() : 'fonte.md');
+        const linhas = [`✅ Li ${fonte.titulo}: ${fonte.mensagens} mensagens e ${fonte.pdfs} arquivo(s) em texto.`,
+          g.caminho ? `Salvo para o Claude em \`${g.caminho}\`. Peça a ele: "lê a fonte ${nome.replace(/\.md$/, '')}".` : '⚠️ Não salvei no GitHub: ' + g.aviso + '. O arquivo vai anexado aqui.',
+          ...fonte.avisos.map(a => '⚠️ ' + a)];
+        await respondeComArquivo(f, i, linhas.join('\n'), nome, fonte.texto);
+      } catch (e) { console.error('arauto extrair', e && e.message); await responde(f, i, '❌ ' + String(e.message || e).slice(0, 500)); }
+    })());
+    return json({ type: 5, data: { flags: 64 } });
+  }
   if (i.type === 2 && i.data.type === 1 && i.data.name === 'cidadaos') {   // /cidadaos
     const publico = !!((i.data.options || []).find(o => o.name === 'publico') || {}).value;
     ctx.waitUntil(mostraLista(f, api, i, 0).catch(e => console.error('arauto', e && e.message)));
