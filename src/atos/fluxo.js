@@ -1,4 +1,4 @@
-// /ato (e o atalho /decreto): formulário → (IA opcional) → prévia em PDF só para o autor → Publicar / Editar / Cancelar.
+// /ato: formulário → (IA opcional) → prévia em PDF só para o autor → Publicar / Editar / Cancelar.
 // Sem banco de dados: o rascunho viaja dentro da própria mensagem de prévia (rascunho.json), a assinatura enviada vai junto
 // (assinatura.png) e o próximo número é lido do que já foi publicado no canal.
 import { dataRP } from '../tempo.js';
@@ -27,7 +27,7 @@ export const ehPresidente = (membro, env) => papeis(membro).some(r => r in CARGO
 // Quem pode emitir atos: Presidente, administração ou qualquer cargo do Executivo (CARGOS_EXECUTIVO_IDS = IDs separados por vírgula)
 export const podeAto = (membro, env) => !!membro && (ehPresidente(membro, env) || papeis(membro).some(r => lista(env && env.CARGOS_EXECUTIVO_IDS).includes(String(r))));
 
-export const ehInteracaoDeAto = i => (i.type === 2 && i.data && i.data.type === 1 && (i.data.name === 'decreto' || i.data.name === 'ato')) || ((i.type === 3 || i.type === 5) && String((i.data && i.data.custom_id) || '').startsWith('ato:'));
+export const ehInteracaoDeAto = i => (i.type === 2 && i.data && i.data.type === 1 && i.data.name === 'ato') || ((i.type === 3 || i.type === 5) && String((i.data && i.data.custom_id) || '').startsWith('ato:'));
 
 const apelidoDe = i => (i.member && (i.member.nick || (i.member.user && (i.member.user.global_name || i.member.user.username)))) || '';
 
@@ -159,8 +159,8 @@ async function recebeAssinatura(f, i, tipo, ia, anexoDiscord, origem) {
 export async function trataAto(i, env, ctx, f, api, origem = '') {
   if (!podeAto(i.member, env)) return so_voce('Você não tem permissão para emitir atos. Isso é dos membros do Executivo (ou da administração).');
   const cid = String((i.data && i.data.custom_id) || ''), segue = fn => { ctx.waitUntil(fn().catch(async e => { console.error('arauto', e && e.message); await erroEfemero(f, i, (e && e.message) || 'Erro inesperado. Tente de novo.'); })); };
-  if (i.type === 2) {   // /ato tipo [ia] [assinatura]  ou  /decreto [ia] [assinatura]
-    const op = n => (i.data.options || []).find(o => o.name === n), tipo = i.data.name === 'decreto' ? 'decreto' : (op('tipo') && op('tipo').value), ia = op('ia') ? !!op('ia').value : true;
+  if (i.type === 2) {   // /ato tipo [ia] [assinatura]
+    const op = n => (i.data.options || []).find(o => o.name === n), tipo = op('tipo') && op('tipo').value, ia = op('ia') ? !!op('ia').value : true;
     if (!tipoValido(tipo)) return so_voce('Escolha o tipo do ato: ' + Object.values(TIPOS).map(t => t.nome).join(', ') + '.');
     const idAnexo = op('assinatura') && op('assinatura').value, a = idAnexo && i.data.resolved && i.data.resolved.attachments && i.data.resolved.attachments[idAnexo];
     if (!idAnexo) return json(formulario(tipo, ia));
