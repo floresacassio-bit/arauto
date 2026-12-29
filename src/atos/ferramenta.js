@@ -67,7 +67,7 @@ export const PAGINA = `<!doctype html><html lang="pt-BR"><head><meta charset="ut
 <style>body{font:16px/1.5 system-ui,sans-serif;max-width:640px;margin:32px auto;padding:0 16px;color:#1b1b1b}h1{font-size:22px}.caixa{border:2px dashed #888;border-radius:10px;padding:28px;text-align:center;cursor:pointer;background:#fafafa}.caixa.sobre{background:#eef6ff;border-color:#2a6fdb}
 .xadrez{background:conic-gradient(#ddd 25%,#fff 0 50%,#ddd 0 75%,#fff 0) 0 0/16px 16px;border:1px solid #ccc;border-radius:8px;padding:12px;margin:12px 0;text-align:center}canvas{max-width:100%}button{font-size:16px;padding:10px 18px;border-radius:8px;border:0;background:#2a6fdb;color:#fff;cursor:pointer}button[disabled]{opacity:.4;cursor:default}.erro{color:#b00020;font-weight:600}.ok{color:#14702a}small{color:#555}</style></head><body>
 <h1>Assinatura para o bot</h1>
-<p>1) Solte aqui uma foto ou imagem da assinatura (PNG ou JPG, em <b>fundo branco</b> ou <b>transparente</b>). 2) Baixe a "assinatura pronta". 3) No Discord, use <code>/ato</code> (ou <code>/decreto</code>) e anexe esse arquivo na opção <b>assinatura</b>.</p>
+<p>1) Solte aqui uma foto ou imagem da assinatura (PNG ou JPG, em <b>fundo branco</b> ou <b>transparente</b>). 2) Baixe a "assinatura pronta". 3) No Discord, use <code>/ato</code> e anexe esse arquivo na opção <b>assinatura</b>.</p>
 <div class="caixa" id="caixa">Clique ou solte a imagem aqui<input id="arq" type="file" accept="image/png,image/jpeg" hidden></div>
 <p id="msg"></p><div class="xadrez" id="prev" hidden><canvas id="cv"></canvas></div>
 <p><button id="baixar" disabled>Baixar assinatura pronta</button></p>

@@ -111,24 +111,25 @@ const base = { application_id: 'BOT', token: 'T', guild_id: 'G', channel_id: 'C1
 const comp = o => Object.entries(o).map(([k, v]) => ({ type: 1, components: [{ type: 4, custom_id: k, value: v }] }));
 const formEnviado = (campos, extra = {}) => ({ ...base, type: 5, data: { custom_id: 'ato:form:' + (extra.tipo || 'decreto') + ':1', components: comp(campos) }, ...extra });
 
-test('os comandos /ato e /decreto estão registrados (obrigatórias antes das opcionais)', () => {
-  const d = COMANDOS.find(x => x.name === 'decreto'), a = COMANDOS.find(x => x.name === 'ato'); assert.equal(d.type, 1); assert.deepEqual(d.options.map(o => o.name), ['ia', 'assinatura']);
+test('o comando /ato está registrado e o antigo /decreto não existe mais (obrigatórias antes das opcionais)', () => {
+  const a = COMANDOS.find(x => x.name === 'ato'); assert.equal(COMANDOS.find(x => x.name === 'decreto'), undefined);
   assert.deepEqual(a.options.map(o => o.name), ['tipo', 'ia', 'assinatura']); assert.equal(a.options[0].required, true); assert.deepEqual(a.options[0].choices.map(c => c.value), ['decreto', 'portaria', 'mensagem', 'oficio', 'instrucao']); assert.equal(a.options[2].type, 11);
-  for (const c of [a, d]) assert.ok(c.description.length <= 100);
+  assert.ok(a.description.length <= 100);
 });
 test('permissão: Presidente e administração podem; os outros não', () => {
   assert.equal(podeAto({ roles: ['PRES'] }, env), true); assert.equal(podeAto({ roles: ['1357867220675334227'] }, env), true); assert.equal(podeAto({ roles: ['QUALQUER'] }, env), false); assert.equal(podeAto({ roles: ['PRES'] }, {}), false);
   assert.equal(podeAto({ roles: ['MIN'] }, { CARGOS_EXECUTIVO_IDS: 'XX, MIN' }), true); assert.equal(podeAto({ roles: ['MIN'] }, { CARGOS_EXECUTIVO_IDS: 'XX' }), false);
 });
 test('formulário respeita os limites do Discord (rótulo 45, placeholder 100, título 45)', async () => {
-  const d = discord(), r = await roda({ ...base, type: 2, data: { type: 1, name: 'decreto' } }, d); assert.ok(r.data.title.length <= 45);
+  const d = discord(), r = await roda({ ...base, type: 2, data: { type: 1, name: 'ato', options: [{ name: 'tipo', type: 3, value: 'decreto' }] } }, d); assert.ok(r.data.title.length <= 45);
   for (const l of r.data.components) { const c = l.components[0]; assert.ok(c.label.length <= 45, c.label); assert.ok(!c.placeholder || c.placeholder.length <= 100, c.placeholder); }
 });
-test('/decreto abre o formulário; quem não pode recebe recusa só para ele', async () => {
-  const d = discord(); let r = await roda({ ...base, type: 2, data: { type: 1, name: 'decreto', options: [] } }, d);
+test('/ato abre o formulário; quem não pode recebe recusa só para ele', async () => {
+  const T = { name: 'tipo', type: 3, value: 'decreto' };
+  const d = discord(); let r = await roda({ ...base, type: 2, data: { type: 1, name: 'ato', options: [T] } }, d);
   assert.equal(r.type, 9); assert.equal(r.data.custom_id, 'ato:form:decreto:1'); assert.equal(r.data.components.length, 5);
-  r = await roda({ ...base, member: { roles: ['X'] }, type: 2, data: { type: 1, name: 'decreto' } }, d); assert.equal(r.type, 4); assert.equal(r.data.flags, 64); assert.match(r.data.content, /não tem permissão/);
-  r = await roda({ ...base, type: 2, data: { type: 1, name: 'decreto', options: [{ name: 'ia', type: 5, value: false }] } }, d); assert.equal(r.data.custom_id, 'ato:form:decreto:0');
+  r = await roda({ ...base, member: { roles: ['X'] }, type: 2, data: { type: 1, name: 'ato', options: [T] } }, d); assert.equal(r.type, 4); assert.equal(r.data.flags, 64); assert.match(r.data.content, /não tem permissão/);
+  r = await roda({ ...base, type: 2, data: { type: 1, name: 'ato', options: [T, { name: 'ia', type: 5, value: false }] } }, d); assert.equal(r.data.custom_id, 'ato:form:decreto:0');
 });
 test('formulário enviado → prévia em PDF (número 26, data congelada 20/12/2006) com os 3 botões', async () => {
   const d = discord(); const r = await roda(formEnviado({ ementa: '', fundamento: '', corpo: entrada.corpo, assinam: '' }), d);

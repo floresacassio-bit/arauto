@@ -33,9 +33,9 @@ Variáveis em `wrangler.jsonc` → `vars` (o Cloudflare publica sozinho depois d
 - Configuração incompleta (por exemplo `PAUSED="false"` com `FROZEN_AT` e sem `RESUMED_AT`) gera erro claro em `/atualizar` e **não renomeia nada**.
 - Só uma pausa manual por vez. O site de datas e o PJe usam a mesma regra e **não** leem essas variáveis.
 
-## Atos do Executivo (`/ato` e `/decreto`)
+## Atos do Executivo (`/ato`)
 
-Qualquer pessoa do Executivo cria um ato no modelo do **Decreto nº 25** (brasão, título, ementa em vermelho, texto, data e assinatura na 2ª página). Tipos: **decreto**, **portaria**, **mensagem**, **ofício** e **instrução normativa** (`/ato tipo:...`; `/decreto` é o atalho para o decreto). Decreto, portaria e instrução normativa têm artigos ("Art. 1°") e começam com "O/A <CARGO>, no uso de suas atribuições, decreta/resolve:"; mensagem e ofício são texto corrido (um parágrafo por linha, sem "Art."). Decreto e mensagem fecham com "Brasília, data; Nº da Independência e Nº da República"; os demais, com "Brasília, data.". Para criar outro tipo, acrescente uma linha na tabela `TIPOS` de `src/atos/modelo.js`.
+Qualquer pessoa do Executivo cria um ato no modelo do **Decreto nº 25** (brasão, título, ementa em vermelho, texto, data e assinatura na 2ª página). Tipos: **decreto**, **portaria**, **mensagem**, **ofício** e **instrução normativa** (`/ato tipo:...`). Decreto, portaria e instrução normativa têm artigos ("Art. 1°") e começam com "O/A <CARGO>, no uso de suas atribuições, decreta/resolve:"; mensagem e ofício são texto corrido (um parágrafo por linha, sem "Art."). Decreto e mensagem fecham com "Brasília, data; Nº da Independência e Nº da República"; os demais, com "Brasília, data.". Para criar outro tipo, acrescente uma linha na tabela `TIPOS` de `src/atos/modelo.js`.
 
 **Quem pode usar**: administração, quem tem `CARGO_PRESIDENTE_ID` e quem tem algum cargo de `CARGOS_EXECUTIVO_IDS` (IDs separados por vírgula). Só o Presidente e a administração usam a assinatura embutida do Presidente (José Sarney).
 

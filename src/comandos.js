@@ -9,8 +9,4 @@ export const COMANDOS = [
     { type: 5, name: 'ia', description: 'Usar a IA para organizar o texto (padrão: sim)', required: false },
     { type: 11, name: 'assinatura', description: 'Assinatura pronta (gere em /assinatura, no site do bot). Sem ela, sai só o nome.', required: false },
   ] },
-  { name: 'decreto', description: 'Atalho para /ato com tipo Decreto', type: 1, contexts: [0], options: [
-    { type: 5, name: 'ia', description: 'Usar a IA para organizar o texto em artigos (padrão: sim)', required: false },
-    { type: 11, name: 'assinatura', description: 'Assinatura pronta (gere em /assinatura, no site do bot). Sem ela, sai só o nome.', required: false },
-  ] },
 ];
