@@ -4,6 +4,10 @@ export const COMANDOS = [
   { name: 'Trocar personagem', type: 3, contexts: [0] },
   { name: 'Alterar apelido', type: 2, contexts: [0] },   // clique direito numa pessoa (lista de membros ou nome numa mensagem) → Apps
   { name: 'cidadaos', description: 'Lista quem tem o cargo Cidadania Brasileira, com o nome no servidor', type: 1, contexts: [0], options: [{ type: 5, name: 'publico', description: 'Mostrar a lista para todos no canal (padrão: só para você)', required: false }] },
+  { name: 'extrair', description: 'Lê um canal, tópico ou mensagem pelo link (com PDFs) e salva o texto para o Claude (administração)', type: 1, contexts: [0], options: [
+    { type: 3, name: 'link', description: 'Link do canal, tópico ou mensagem (botão direito → Copiar link)', required: true, max_length: 200 },
+    { type: 4, name: 'quantas', description: 'Quantas mensagens ler do canal ou tópico (padrão 50, até 200)', required: false, min_value: 1, max_value: 200 },
+  ] },
   { name: 'ato', description: 'Cria um ato do Executivo (decreto, portaria, mensagem...) com prévia em PDF antes de publicar', type: 1, contexts: [0], options: [
     { type: 3, name: 'tipo', description: 'Tipo do ato', required: true, choices: [{ name: 'Decreto', value: 'decreto' }, { name: 'Portaria', value: 'portaria' }, { name: 'Mensagem', value: 'mensagem' }, { name: 'Ofício', value: 'oficio' }, { name: 'Instrução Normativa', value: 'instrucao' }] },
     { type: 5, name: 'ia', description: 'Usar a IA para organizar o texto (padrão: sim)', required: false },

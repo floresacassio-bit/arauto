@@ -17,6 +17,15 @@ Lista de cidadãos: `/cidadaos` (opção `publico`) mostra quem tem o cargo Cida
 Rotas: `/interacoes` (o Discord chama), `/instalar` (registra os comandos), `/atualizar` (testa o relógio).
 Teste: `npm test`.
 
+## Fontes (`/extrair` e a entrada para o bot dos NPCs)
+
+`/extrair link:<link> quantas:<n>` (administração) lê um canal, tópico ou mensagem do Discord, transforma os PDFs anexados em texto (toMarkdown da Cloudflare, grátis para PDF) e devolve um arquivo `.md` só para quem pediu. Se houver o segredo `GITHUB_TOKEN`, também salva em `diario/fontes/` no repositório **privado** `floresacassio-bit/alrp-npcs` (branch `diario`), para o Claude ler. Ele se recusa a salvar em repositório público.
+- Canal ou tópico: as últimas `quantas` mensagens (padrão 50, até 200). Mensagem: só ela e os anexos. Fórum: cole o link de uma postagem.
+- Até 8 arquivos por vez (PDF, .txt, .md, .csv, .json), 10 MB cada. Imagens aparecem só pelo nome.
+- Exige "Message Content Intent" ligado no portal do Discord (Bot → Privileged Gateway Intents) e, nos canais lidos, "Ver canal" e "Ver histórico de mensagens".
+- O bot dos NPCs chama a mesma leitura pela entrada `Fontes` (`src/entrada.js`), por service binding. Ela não tem endereço na internet.
+- Variáveis opcionais: `FONTES_REPO` (padrão `floresacassio-bit/alrp-npcs`) e `FONTES_BRANCH` (padrão `diario`).
+
 ## Pausa / recesso (congelar e retomar o relógio)
 
 Código em `src/pausa.js` (configuração) e `src/tempo.js` (cálculo); a regra e a Tabela de Tempo (`dados.js`) continuam intactas.
