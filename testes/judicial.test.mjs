@@ -4,7 +4,7 @@ import { webcrypto } from 'node:crypto';
 import { PDFDocument } from 'pdf-lib';
 import { trataInteracao } from '../src/interacoes.js';
 import { COMANDOS } from '../src/comandos.js';
-import { mensagemJud, artigosJud, fundamentoJud, assinanteJud, considerandosDe, numerosJud, tituloJud, arquivoJud } from '../src/judicial/modelo.js';
+import { mensagemJud, corpoJud, fundamentoJud, assinanteJud, considerandosDe, numerosJud, tituloJud, arquivoJud } from '../src/judicial/modelo.js';
 import { geraPdfJud } from '../src/judicial/pdf.js';
 import { limpaCacheEmojis } from '../src/judicial/fluxo.js';
 import { execFileSync } from 'node:child_process';
@@ -13,61 +13,53 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 const D = { dia: 24, mes: 9, ano: 2006 };
+// Portaria GP nº 69/2019 (o modelo real), com a ementa que o servidor acrescenta
 const MODELO = `<:Brasao_brasil:1542621330816635042> **| REPÚBLICA FEDERAL DO BRASIL**
 <:stf:999> **| SUPREMO TRIBUNAL FEDERAL**
+-# Gabinete da Presidência
 
-\`\`\`Diário da Justiça Eletrônico\`\`\`
+**PORTARIA GP Nº 69, DE 24 DE SETEMBRO DE 2006.**
 
+*Instaura inquérito e designa Ministro para a sua condução.*
 
-**PORTARIA N° 03, DE 24 DE SETEMBRO DE 2006.**
+**O PRESIDENTE DO SUPREMO TRIBUNAL FEDERAL**, no uso de suas atribuições que lhe confere o Regimento Interno,
 
-*Dispõe sobre a nomeação de Ministro.*
+**CONSIDERANDO** que velar pela intangibilidade das prerrogativas do Supremo Tribunal Federal é atribuição regimental do Presidente da Corte (RISTF, art. 13, I);
 
-**O PRESIDENTE DO SUPREMO TRIBUNAL FEDERAL**, no uso das atribuições que lhe são conferidas pelo Regimento Interno da Corte;
+**CONSIDERANDO** a existência de notícias fraudulentas,
 
-CONSIDERANDO a necessidade de garantir a regularidade dos atos;
+**RESOLVE**, nos termos do art. 43 e seguintes do Regimento Interno, instaurar inquérito para apuração dos fatos.
 
-**RESOLVE:**
+Designo para a condução do feito a eminente Ministra **Sabrina Odebrecht**.
 
-**Art. 1º** Fica nomeada a Ministra **SABRINA ODEBRECHT**.
+Ministro **HUMBERTO MARTINS**
+Presidente`;
 
-**Art. 2º** Compete ao Tabelião Extraordinário:
-I. acompanhar os procedimentos;
-II. examinar os documentos.
-
-**Art. 3º** Este Ato entra em vigor na data de sua publicação.
-
-**Publique-se. Registre-se. Cumpra-se.**
-
-Brasília, 24 de setembro de 2006.
-
-**Ministro HUMBERTO MARTINS**
-Presidente do Supremo Tribunal Federal
-
-*(Assinado e datado eletronicamente)*`;
-
-test('mensagem igual ao modelo da Portaria nº 03/2006 (cabeçalho com RFB e STF, DJe, considerandos, RESOLVE, incisos, fecho)', () => {
-  const { artigos, acrescentou } = artigosJud('Art. 1º Fica nomeada a Ministra **SABRINA ODEBRECHT**.\nArt. 2º Compete ao Tabelião Extraordinário:\nI. acompanhar os procedimentos;\nII. examinar os documentos.');
-  assert.equal(acrescentou, true);
-  const t = mensagemJud({ tipo: 'portaria', numero: 3, data: D, ementa: 'Dispõe sobre a nomeação de Ministro', fundamento: fundamentoJud(''), considerandos: considerandosDe('CONSIDERANDO a necessidade de garantir a regularidade dos atos;'), artigos, assinante: assinanteJud({}) }, { stf: '<:stf:999>' });
+test('mensagem igual à Portaria GP nº 69/2019 (timbre, CONSIDERANDO com ";" e "," no último, RESOLVE, texto livre), com ementa', () => {
+  const corpo = corpoJud('RESOLVE, nos termos do art. 43 e seguintes do Regimento Interno, instaurar inquérito para apuração dos fatos.\nDesigno para a condução do feito a eminente Ministra **Sabrina Odebrecht**.');
+  assert.equal(corpo.modo, 'livre'); assert.equal(corpo.acrescentou, false);
+  const t = mensagemJud({ tipo: 'portaria', numero: 69, data: D, ementa: 'Instaura inquérito e designa Ministro para a sua condução', fundamento: fundamentoJud(''), considerandos: considerandosDe('CONSIDERANDO que velar pela intangibilidade das prerrogativas do Supremo Tribunal Federal é atribuição regimental do Presidente da Corte (RISTF, art. 13, I);\na existência de notícias fraudulentas,'), corpo, assinante: assinanteJud({}) }, { stf: '<:stf:999>' });
   assert.equal(t, MODELO);
-  // sem considerandos o preâmbulo termina em vírgula; sem o emoji :stf: no servidor, sai ⚖️
-  const s = mensagemJud({ tipo: 'resolucao', numero: 12, data: D, ementa: 'E.', fundamento: fundamentoJud('O PRESIDENTE DO SUPREMO TRIBUNAL FEDERAL, no uso da competência do art. 13 do RISTF.'), considerandos: [], artigos: artigosJud('Texto solto.').artigos, assinante: assinanteJud({ STF_PRESIDENTE_NOME: 'Fulano de Tal' }) });
-  assert.match(s, /^<:Brasao_brasil:\d+> .*\n⚖️ \*\*\| SUPREMO TRIBUNAL FEDERAL\*\*/); assert.match(s, /\*\*O PRESIDENTE DO SUPREMO TRIBUNAL FEDERAL\*\*, no uso da competência do art\. 13 do RISTF,\n\n\*\*RESOLVE:\*\*/);
-  assert.match(s, /\*\*RESOLUÇÃO N° 12, DE 24 DE SETEMBRO DE 2006\.\*\*/); assert.match(s, /\*\*Art\. 1º\*\* Texto solto\.\n\n\*\*Art\. 2º\*\* Este Ato/); assert.match(s, /\*\*Ministro FULANO DE TAL\*\*/);
+  // com "Art.": RESOLVE: e artigos (vigência acrescentada); sem considerandos; sem o emoji :stf: no servidor, sai ⚖️
+  const s = mensagemJud({ tipo: 'resolucao', numero: 12, data: D, ementa: 'E.', fundamento: fundamentoJud('O PRESIDENTE DO SUPREMO TRIBUNAL FEDERAL, no uso da competência do art. 13 do RISTF.'), considerandos: [], corpo: corpoJud('Art. 1º Fica X.\nI. inciso;\nII. outro.'), assinante: assinanteJud({ STF_PRESIDENTE_NOME: 'Fulano de Tal' }) });
+  assert.match(s, /\n⚖️ \*\*\| SUPREMO TRIBUNAL FEDERAL\*\*\n/); assert.match(s, /no uso da competência do art\. 13 do RISTF,\n\n\*\*RESOLVE:\*\*\n\n\*\*Art\. 1º\*\* Fica X\.\nI\. inciso;\nII\. outro\.\n\n\*\*Art\. 2º\*\* Este Ato entra em vigor/);
+  assert.match(s, /\*\*RESOLUÇÃO Nº 12, DE 24 DE SETEMBRO DE 2006\.\*\*/); assert.match(s, /Ministro \*\*FULANO DE TAL\*\*\nPresidente$/);
 });
 
 test('numeração por tipo (títulos e arquivos do canal), título e arquivo', () => {
-  const msgs = [{ content: '**PORTARIA N° 03, DE 24 DE SETEMBRO DE 2006.**' }, { content: '**INSTRUÇÃO NORMATIVA N° 02, DE 20 DE SETEMBRO DE 2006.**' }, { content: '**ATO N° 5, DE 1 DE MAIO DE 2006.** CONTRATO N° 9' }, { attachments: [{ filename: 'portaria_stf_n0701102006.pdf' }] }];
-  assert.deepEqual([...numerosJud(msgs, 'portaria')].sort((a, b) => a - b), [3, 7]); assert.deepEqual([...numerosJud(msgs, 'instrucao')], [2]); assert.deepEqual([...numerosJud(msgs, 'ato')], [5]);
-  assert.equal(tituloJud('instrucao', 2, D), 'INSTRUÇÃO NORMATIVA N° 02, DE 24 DE SETEMBRO DE 2006'); assert.equal(arquivoJud('portaria', 3, D), 'portaria_stf_n0324092006.pdf');
+  const msgs = [{ content: '**PORTARIA GP Nº 3, DE 24 DE SETEMBRO DE 2006.**' }, { content: '**INSTRUÇÃO NORMATIVA N° 02, DE 20 DE SETEMBRO DE 2006.**' }, { content: '**ATO N° 5, DE 1 DE MAIO DE 2006.** CONTRATO N° 9' }, { attachments: [{ filename: 'portaria_gp_n0701102006.pdf' }] }, { content: '**PORTARIA N° 05, DE 1 DE MAIO DE 2006.**' }];
+  assert.deepEqual([...numerosJud(msgs, 'portaria')].sort((a, b) => a - b), [3, 5, 7]); assert.deepEqual([...numerosJud(msgs, 'instrucao')], [2]); assert.deepEqual([...numerosJud(msgs, 'ato')], [5]);
+  assert.equal(tituloJud('instrucao', 2, D), 'INSTRUÇÃO NORMATIVA Nº 2, DE 24 DE SETEMBRO DE 2006'); assert.equal(arquivoJud('portaria', 3, D), 'portaria_gp_n0324092006.pdf');
 });
 
-test('PDF do ato judicial: A4, título no metadado, negrito do Discord vira negrito', async () => {
-  const bytes = await geraPdfJud({ tipo: 'portaria', numero: 3, data: D, ementa: 'Dispõe sobre X.', fundamento: fundamentoJud(''), considerandos: ['a necessidade'], artigos: artigosJud('Art. 1º Fica nomeada a Ministra **SABRINA ODEBRECHT**.\nI. inciso;').artigos, assinante: assinanteJud({}) });
-  const doc = await PDFDocument.load(bytes); assert.equal(doc.getPageCount() >= 1, true); assert.match(doc.getTitle(), /PORTARIA N° 03/);
-  let texto = null; try { const dir = mkdtempSync(join(tmpdir(), 'jud-')), arq = join(dir, 'a.pdf'); writeFileSync(arq, bytes); texto = execFileSync('pdftotext', [arq, '-']).toString(); } catch { /* sem pdftotext: pula a conferência do texto */ }
-  if (texto !== null) { assert.match(texto, /SABRINA ODEBRECHT/); assert.ok(!texto.includes('**')); assert.match(texto, /Publique-se\. Registre-se\. Cumpra-se\./); }
+test('PDF no layout da Portaria GP nº 69/2019: timbre, título, CONSIDERANDO, RESOLVE, assinatura; cabe numa página', async () => {
+  const bytes = await geraPdfJud({ tipo: 'portaria', numero: 69, data: D, ementa: 'Instaura inquérito', fundamento: fundamentoJud(''), considerandos: ['a necessidade', 'a urgência'], corpo: corpoJud('nos termos do art. 43, instaurar inquérito.\nDesigno a Ministra **SABRINA ODEBRECHT**.'), assinante: assinanteJud({}) });
+  const doc = await PDFDocument.load(bytes); assert.equal(doc.getPageCount(), 1); assert.match(doc.getTitle(), /PORTARIA GP Nº 69/);
+  let texto = null; try { const dir = mkdtempSync(join(tmpdir(), 'jud-')), arq = join(dir, 'a.pdf'); writeFileSync(arq, bytes); texto = execFileSync('pdftotext', ['-layout', arq, '-']).toString(); } catch { /* sem pdftotext */ }
+  if (texto !== null) {
+    for (const t of ['Gabinete da Presidência', 'PORTARIA GP Nº 69, DE 24 DE SETEMBRO DE 2006.', 'CONSIDERANDO a necessidade;', 'CONSIDERANDO a urgência,', 'RESOLVE, nos termos do art. 43', 'SABRINA ODEBRECHT', 'Ministro HUMBERTO MARTINS', 'Presidente']) assert.ok(texto.includes(t), t);
+    assert.ok(!texto.includes('**'));
+  }
 });
 
 // ---- Fluxo ----
@@ -114,15 +106,15 @@ test('só o Presidente do STF (ou a administração) usa; outro membro recebe av
 
 test('prévia no modelo (com o emoji :stf: do servidor), número seguinte do canal; Finalizar entrega as partes; Reabrir volta', async () => {
   limpaCacheEmojis();
-  const d = discord([{ content: '**PORTARIA N° 02, DE 1 DE SETEMBRO DE 2006.**' }]);
+  const d = discord([{ content: '**PORTARIA GP Nº 2, DE 1 DE SETEMBRO DE 2006.**' }]);
   await roda(form('0:m:0'), d);
   const e = d.st.editado; assert.match(e.content, /^<:Brasao_brasil:\d+> \*\*\| REPÚBLICA FEDERAL DO BRASIL\*\*\n<:stf:777> \*\*\| SUPREMO TRIBUNAL FEDERAL\*\*/);
-  assert.match(e.content, /\*\*PORTARIA N° 03, DE 20 DE DEZEMBRO DE 2006\.\*\*/); assert.match(e.content, /prévia \(só você vê\)/); assert.deepEqual(Object.keys(e.arq), ['rascunho.json']);
+  assert.match(e.content, /\*\*PORTARIA GP Nº 3, DE 20 DE DEZEMBRO DE 2006\.\*\*/); assert.match(e.content, /-# Gabinete da Presidência/); assert.match(e.content, /prévia \(só você vê\)/); assert.deepEqual(Object.keys(e.arq), ['rascunho.json']);
   assert.deepEqual(e.components[0].components.map(c => c.custom_id), ['jud:pub', 'jud:edit', 'jud:mais', 'jud:nd', 'jud:can']);
   const msg = msgDe(d);
   await roda({ ...base, type: 3, data: { custom_id: 'jud:pub' }, message: msg }, d);
   assert.match(d.st.editado.content, /pronto\(a\) \(só você vê\)/); assert.equal(d.st.postados.length, 0);
-  const tudo = d.st.seguintes.map(s => s.embeds[0].description).join('\n'); assert.match(tudo, /\*\*Ministro HUMBERTO MARTINS\*\*\nPresidente do Supremo Tribunal Federal/); assert.match(tudo, /Este Ato entra em vigor/);
+  const tudo = d.st.seguintes.map(s => s.embeds[0].description).join('\n'); assert.match(tudo, /Ministro \*\*HUMBERTO MARTINS\*\*\nPresidente/); assert.match(tudo, /Este Ato entra em vigor/);
   assert.equal(d.st.reabrir.components[0].components[0].custom_id, 'jud:reabre');
   const r = await roda({ ...base, type: 3, data: { custom_id: 'jud:reabre' }, message: msg }, d); assert.equal(r.type, 6); assert.match(d.st.editado.content, /prévia \(só você vê\)/);
 });
@@ -130,13 +122,13 @@ test('prévia no modelo (com o emoji :stf: do servidor), número seguinte do can
 test('público: posta no canal em mensagens de até 2.000; PDF opcional vai junto; Mais texto acrescenta artigos', async () => {
   limpaCacheEmojis();
   const d = discord(); await roda(form('1:a:0'), d);
-  assert.ok(Object.keys(d.st.editado.arq).some(n => /^previa_portaria_stf_n01/.test(n)));
+  assert.ok(Object.keys(d.st.editado.arq).some(n => /^previa_portaria_gp_n01/.test(n)));
   let msg = msgDe(d);
   await roda({ ...base, type: 5, data: { custom_id: 'jud:maisform', components: comp({ novo: 'Art. 2º ' + 'x'.repeat(2500) + '\nArt. 3º Terceiro.' }) }, message: msg }, d);
-  const r = JSON.parse(d.st.editado.arq['rascunho.json']); assert.equal(r.artigos.length, 4);
+  const r = JSON.parse(d.st.editado.arq['rascunho.json']); assert.equal(r.corpo.artigos.length, 4);
   msg = msgDe(d);
   await roda({ ...base, type: 3, data: { custom_id: 'jud:pub' }, message: msg }, d);
   const partes = [...d.st.postados.map(p => p.content), ...d.st.enviados.filter(x => /CSTF/.test(x.p)).map(x => x.content)];
   assert.ok(partes.length >= 2); for (const p of partes) assert.ok(p.length <= 2000);
-  assert.ok(d.st.enviados.some(x => Object.keys(x.arq).includes('portaria_stf_n0120122006.pdf'))); assert.match(d.st.editado.content, /publicado\(a\) em <#CSTF>/);
+  assert.ok(d.st.enviados.some(x => Object.keys(x.arq).includes('portaria_gp_n0120122006.pdf'))); assert.match(d.st.editado.content, /publicado\(a\) em <#CSTF>/);
 });

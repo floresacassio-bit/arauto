@@ -1,12 +1,12 @@
 // /atojudicial: atos administrativos da Presidência do STF. Só o Presidente do STF (cargo em CARGOS_PRESIDENTE_STF_IDS) e a administração.
 // Formulário → prévia só para o autor → Finalizar (padrão: só para ele copiar) ou Publicar (opção "publico").
-// Formato padrão: mensagem de texto no modelo do Diário da Justiça Eletrônico (como a Portaria nº 03/2006); PDF opcional.
+// Formato padrão: mensagem de texto no modelo da Portaria GP nº 69/2019 (com ementa); PDF opcional, com o timbre da Presidência.
 // Sem banco: o rascunho viaja na própria prévia (rascunho.json), como no /ato e no /projeto.
 import { dataRP } from '../tempo.js';
 import { lerPausa } from '../pausa.js';
 import { CARGOS_ADMIN } from '../config.js';
 import { limpa, numeroEDataManual, numeroEDataTxt } from '../atos/modelo.js';
-import { TIPOS_JUD, tipoJudValido, tituloJud, arquivoJud, artigosJud, fundamentoJud, considerandosDe, assinanteJud, mensagemJud, numerosJud, divide, LIMITE, EMOJIS_JUD, VIGENCIA } from './modelo.js';
+import { TIPOS_JUD, tipoJudValido, tituloJud, arquivoJud, corpoJud, fundamentoJud, considerandosDe, assinanteJud, mensagemJud, numerosJud, divide, LIMITE, EMOJIS_JUD, VIGENCIA } from './modelo.js';
 import { geraPdfJud } from './pdf.js';
 
 const API = 'https://discord.com/api/v10', enc = new TextEncoder();
@@ -25,10 +25,10 @@ const campo = (id, label, estilo, { max, valor, req, ph } = {}) => ({ type: 1, c
 export function formularioJud(tipo, o, v = {}) {
   return { type: 9, data: { custom_id: `jud:form:${tipo}:${idDe(o)}`, title: `${TIPOS_JUD[tipo].nome} da Presidência do STF`.slice(0, 45), components: [
     campo('ementa', 'Ementa', 2, { max: 600, valor: v.ementa, req: true, ph: 'Ex.: Dispõe sobre a nomeação de Ministro do Supremo Tribunal Federal para...' }),
-    campo('fundamento', 'Fundamento (vazio = Regimento Interno)', 2, { max: 600, valor: v.fundamento, ph: 'Continua "O PRESIDENTE DO STF,": no uso das atribuições que lhe são conferidas pelo...' }),
-    campo('considerandos', 'Considerandos (opcional, um por linha)', 2, { max: 2000, valor: v.considerandos, ph: 'Ex.: a necessidade de assegurar a continuidade dos serviços... (sem "CONSIDERANDO")' }),
+    campo('fundamento', 'Fundamento (vazio = Regimento Interno)', 2, { max: 600, valor: v.fundamento, ph: 'Continua "O PRESIDENTE DO STF,". Vazio: no uso de suas atribuições que lhe confere o RISTF' }),
+    campo('considerandos', 'Considerandos (opcional, um por linha)', 2, { max: 2000, valor: v.considerandos, ph: 'Ex.: que velar pela intangibilidade das prerrogativas do STF... (sem "CONSIDERANDO")' }),
     // o campo só cabe 4.000 caracteres: o rótulo e a dica avisam que o resto entra depois, pelo botão "Mais texto" da prévia
-    campo('corpo', 'Texto (artigos) — o resto vai na prévia', 2, { max: 4000, valor: v.corpo, req: true, ph: 'Art. 1º... (incisos e § em linha própria). Não coube? Envie o que der e use "Mais texto" na prévia.' }),
+    campo('corpo', 'Texto (após RESOLVE) — o resto vai na prévia', 2, { max: 4000, valor: v.corpo, req: true, ph: 'Livre (a 1ª linha segue "RESOLVE,") ou Art. 1º... Não coube? Use "Mais texto" na prévia.' }),
     campo('numdata', 'Nº e data (opcional)', 1, { max: 60, valor: v.numdata, ph: 'Ex.: 3, 24/09/2006 (ou só o número, ou só a data). Vazio = automático' }),
   ] } };
 }
@@ -39,9 +39,9 @@ export function montaRascunhoJud(entrada, tipo, env) {
   if (!e.corpo) throw new Error('O texto do ato está vazio.');
   if (!e.ementa) throw new Error('Faltou a ementa.');
   const manual = numeroEDataManual(e.numdata); if (manual.erro) throw new Error(manual.erro);
-  const { artigos, acrescentou } = artigosJud([e.corpo, ...e.extras].join('\n')), avisos = [];
-  if (acrescentou) avisos.push(`Acrescentei o artigo de vigência ("${VIGENCIA}").`);
-  return { v: 1, tipo, entrada: e, ementa: e.ementa.replace(/\s+/g, ' '), fundamento: fundamentoJud(e.fundamento), considerandos: considerandosDe(e.considerandos), artigos, assinante: assinanteJud(env), manual, avisos };
+  const corpo = corpoJud([e.corpo, ...e.extras].join('\n')), avisos = [];
+  if (corpo.acrescentou) avisos.push(`Acrescentei o artigo de vigência ("${VIGENCIA}").`);
+  return { v: 1, tipo, entrada: e, ementa: e.ementa.replace(/\s+/g, ' '), fundamento: fundamentoJud(e.fundamento), considerandos: considerandosDe(e.considerandos), corpo, assinante: assinanteJud(env), manual, avisos };
 }
 
 // Emojis do servidor pelo nome (o :stf: não tem ID fixo no código): procura uma vez e guarda
@@ -66,7 +66,7 @@ async function numeroEData(env, api, canal, manual, tipo) {
   const usados = numerosJud(msgs, tipo), minimo = Number(env['STF_ULTIMO_' + tipo.toUpperCase()]) || 0;
   return { numero: manual.numero || Math.max(minimo, ...usados) + 1, data, repetido: !!(manual.numero && usados.has(manual.numero)), achou: usados.size > 0 || minimo > 0 };
 }
-const doc = (r, numero, data) => ({ tipo: r.tipo, numero, data, ementa: r.ementa, fundamento: r.fundamento, considerandos: r.considerandos, artigos: r.artigos, assinante: r.assinante });
+const doc = (r, numero, data) => ({ tipo: r.tipo, numero, data, ementa: r.ementa, fundamento: r.fundamento, considerandos: r.considerandos, corpo: r.corpo, assinante: r.assinante });
 
 async function comArquivos(f, metodo, url, corpo, arquivos, cab = {}) {
   const fd = new FormData();
@@ -93,7 +93,7 @@ async function previa(f, env, api, i, r) {
     `Formato: **${NOME_FORMATO[fmt]}**${fmt !== 'p' ? ` — ${partes.length} parte(s) de até ${LIMITE(r.nitro).toLocaleString('pt-BR')} caracteres (${r.nitro ? 'com' : 'sem'} Nitro)${partes.length > 1 ? '; acima, só o começo' : ''}` : ''}.`,
     r.publico ? `Ao **Publicar**, sai em <#${canal}> para todos.` : 'Ao **Finalizar**, você recebe o texto pronto, só para você (nada sai no canal).',
     r.manual && (r.manual.numero || r.manual.data) ? `Número e data: **definidos por você** (${numeroEDataTxt(r.manual)}).` : `Número e data: **automáticos**${achou ? '' : ` (não achei ${TIPOS_JUD[r.tipo].nome.toLowerCase()}s anteriores em <#${canal}>: confira no botão **Nº e data**)`}.`,
-    `Assina: **${r.assinante.tratamento} ${r.assinante.nome}**, ${r.assinante.cargo}.`,
+    `Assina: **${r.assinante.tratamento} ${r.assinante.nome}**, Presidente do Supremo Tribunal Federal.`, r.corpo.modo === 'livre' ? 'Texto **livre**: a 1ª linha segue "RESOLVE," e as outras viram parágrafos (para artigos, comece com "Art. 1º").' : 'Texto em **artigos**, depois de "RESOLVE:".',
     ...(r.entrada.extras && r.entrada.extras.length ? [`Texto: **${r.entrada.extras.length + 1} blocos**. **Editar** mexe no 1º; **Mais texto** mostra o último para corrigir.`] : ['Texto longo? Use **Mais texto** para continuar (até 4.000 caracteres por vez).']),
     ...(emojis.stf ? [] : ['⚠️ Não achei o emoji `:stf:` no servidor: saiu ⚖️ no lugar.']),
     ...(repetido ? [`⚠️ Já existe ${TIPOS_JUD[r.tipo].nome.toLowerCase()} nº ${numero} em <#${canal}>.`] : []), ...r.avisos.map(a => '⚠️ ' + a)].join('\n');
@@ -165,7 +165,7 @@ export async function trataJudicial(i, env, ctx, f, api) {
       const r = await lerRascunho(f, i), ex = r.entrada.extras || [];
       return json({ type: 9, data: { custom_id: 'jud:maisform', title: 'Mais texto do ato', components: [
         ...(ex.length ? [campo('ultimo', `Bloco ${ex.length + 1} (o último; apague para tirar)`, 2, { max: 4000, valor: ex.at(-1) })] : []),
-        campo('novo', 'Continuação (entra no fim dos artigos)', 2, { max: 4000, req: !ex.length, ph: 'Art. 8º ... (ou continue as linhas do texto)' })] } });
+        campo('novo', 'Continuação (entra no fim do texto)', 2, { max: 4000, req: !ex.length, ph: 'Art. 8º... ou os próximos parágrafos' })] } });
     } catch (e) { return so_voce('❌ ' + e.message); }
   }
   if (i.type === 5 && cid === 'jud:maisform') {
