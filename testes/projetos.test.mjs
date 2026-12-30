@@ -185,3 +185,13 @@ test('depois de Finalizar: mensagem só para o autor com o rascunho e "Reabrir p
   d.st.editado = null; const r = await roda({ ...base, type: 3, data: { custom_id: 'prj:reabre' }, message: msg }, d);
   assert.equal(r.type, 6); assert.match(d.st.editado.content, /prévia \(só você vê\)/); assert.equal(d.st.editado.components[0].components[0].custom_id, 'prj:pub');
 });
+
+test('formulários avisam que o texto continua na prévia, dentro dos limites do Discord (rótulo ≤ 45, dica ≤ 100)', async () => {
+  const { formulario } = await import('../src/atos/fluxo.js'), { TIPOS } = await import('../src/atos/modelo.js'), { formularioProjeto } = await import('../src/projetos/fluxo.js');
+  const forms = [...['pl', 'plp', 'pec'].map(t => formularioProjeto(t, {})), ...Object.keys(TIPOS).map(t => formulario(t, true))];
+  for (const fm of forms) {
+    const campos = fm.data.components.map(l => l.components[0]);
+    for (const c of campos) { assert.ok(c.label.length <= 45, c.label); assert.ok(!c.placeholder || c.placeholder.length <= 100, c.placeholder); }
+    const corpo = campos.find(c => c.custom_id === 'corpo'); assert.match(corpo.label, /o resto vai na prévia/); assert.match(corpo.placeholder, /Mais texto/);
+  }
+});
