@@ -4,7 +4,7 @@ import { webcrypto } from 'node:crypto';
 import { PDFDocument } from 'pdf-lib';
 import { trataInteracao } from '../src/interacoes.js';
 import { COMANDOS } from '../src/comandos.js';
-import { mensagemJud, corpoJud, fundamentoJud, assinanteJud, considerandosDe, numerosJud, tituloJud, arquivoJud } from '../src/judicial/modelo.js';
+import { mensagemJud, divulgacaoJud, corpoJud, fundamentoJud, assinanteJud, considerandosDe, numerosJud, tituloJud, arquivoJud } from '../src/judicial/modelo.js';
 import { geraPdfJud } from '../src/judicial/pdf.js';
 import { limpaCacheEmojis } from '../src/judicial/fluxo.js';
 import { execFileSync } from 'node:child_process';
@@ -92,7 +92,7 @@ const msgDe = d => { d.st.arquivos['rascunho.json'] = d.st.editado.arq['rascunho
 test('/atojudicial registrado: tipos, formato (mensagem padrão), nitro, publico', () => {
   const c = COMANDOS.find(x => x.name === 'atojudicial');
   assert.deepEqual(c.options.map(o => o.name), ['tipo', 'formato', 'nitro', 'publico']); assert.deepEqual(c.options[0].choices.map(x => x.value), ['portaria', 'resolucao', 'instrucao', 'ato']);
-  assert.equal(c.options[1].choices[0].value, 'm'); assert.ok(c.description.length <= 100);
+  assert.deepEqual(c.options[1].choices.map(x => x.value), ['m', 'p']); assert.ok(c.options[1].description.length <= 100); assert.ok(c.description.length <= 100);
 });
 
 test('só o Presidente do STF (ou a administração) usa; outro membro recebe aviso', async () => {
@@ -118,16 +118,32 @@ test('prévia no modelo (brasão e SUPREMO TRIBUNAL FEDERAL), número seguinte d
   const r = await roda({ ...base, type: 3, data: { custom_id: 'jud:reabre' }, message: msg }, d); assert.equal(r.type, 6); assert.match(d.st.editado.content, /prévia \(só você vê\)/);
 });
 
-test('público: posta no canal em mensagens de até 2.000; PDF opcional vai junto; Mais texto acrescenta artigos', async () => {
+test('público com texto inteiro: posta no canal em mensagens de até 2.000; Mais texto acrescenta artigos', async () => {
   limpaCacheEmojis();
-  const d = discord(); await roda(form('1:a:0'), d);
-  assert.ok(Object.keys(d.st.editado.arq).some(n => /^previa_portaria_gp_n01/.test(n)));
+  const d = discord(); await roda(form('1:m:0'), d);
+  assert.deepEqual(Object.keys(d.st.editado.arq), ['rascunho.json']);
   let msg = msgDe(d);
   await roda({ ...base, type: 5, data: { custom_id: 'jud:maisform', components: comp({ novo: 'Art. 2º ' + 'x'.repeat(2500) + '\nArt. 3º Terceiro.' }) }, message: msg }, d);
   const r = JSON.parse(d.st.editado.arq['rascunho.json']); assert.equal(r.corpo.artigos.length, 4);
   msg = msgDe(d);
   await roda({ ...base, type: 3, data: { custom_id: 'jud:pub' }, message: msg }, d);
-  const partes = [...d.st.postados.map(p => p.content), ...d.st.enviados.filter(x => /CSTF/.test(x.p)).map(x => x.content)];
-  assert.ok(partes.length >= 2); for (const p of partes) assert.ok(p.length <= 2000);
-  assert.ok(d.st.enviados.some(x => Object.keys(x.arq).includes('portaria_gp_n0120122006.pdf'))); assert.match(d.st.editado.content, /publicado\(a\) em <#CSTF>/);
+  assert.ok(d.st.postados.length >= 2); for (const p of d.st.postados) assert.ok(p.content.length <= 2000);
+  assert.match(d.st.postados.map(p => p.content).join('\n'), /x{100}[\s\S]*Ministro \*\*HUMBERTO MARTINS\*\*/); assert.match(d.st.editado.content, /publicado\(a\) em <#CSTF>/);
+});
+
+test('PDF: a mensagem não traz o inteiro teor, só cabeçalho, título, ementa, (EM ANEXO), data e assinatura, como nos decretos', async () => {
+  const t = divulgacaoJud({ tipo: 'portaria', numero: 69, data: D, ementa: 'Instaura inquérito', assinante: assinanteJud({}) });
+  assert.equal(t, ['<:Brasao_brasil:1542621330816635042> **| SUPREMO TRIBUNAL FEDERAL**', '-# Gabinete da Presidência', '', '**PORTARIA GP Nº 69, DE 24 DE SETEMBRO DE 2006.**', '', '*Instaura inquérito.*', '', '(EM ANEXO)', '', '*Brasília, 24 de setembro de 2006.*', '', '🖊️ *Assinado*', 'Ministro **HUMBERTO MARTINS**', 'Presidente'].join('\n'));
+  limpaCacheEmojis();
+  // público: uma mensagem com a divulgação e o PDF; o formato antigo "a" vale como PDF
+  for (const fmt of ['p', 'a']) {
+    const d = discord(); await roda(form(`1:${fmt}:0`), d);
+    assert.ok(Object.keys(d.st.editado.arq).some(n => /^previa_portaria_gp_n01/.test(n))); assert.match(d.st.editado.content, /\(EM ANEXO\)/); assert.ok(!/RESOLVE/.test(d.st.editado.content.split('-# ───')[0]));
+    await roda({ ...base, type: 3, data: { custom_id: 'jud:pub' }, message: msgDe(d) }, d);
+    const env1 = d.st.enviados.filter(x => /CSTF/.test(x.p)); assert.equal(env1.length, 1); assert.equal(d.st.postados.length, 0);
+    assert.match(env1[0].content, /\(EM ANEXO\)\n\n\*Brasília, 20 de dezembro de 2006\.\*\n\n🖊️ \*Assinado\*\nMinistro \*\*HUMBERTO MARTINS\*\*\nPresidente$/); assert.deepEqual(Object.keys(env1[0].arq), ['portaria_gp_n0120122006.pdf']);
+  }
+  // privado: o texto de divulgação para copiar e o PDF
+  const d = discord(); await roda(form('0:p:0'), d); await roda({ ...base, type: 3, data: { custom_id: 'jud:pub' }, message: msgDe(d) }, d);
+  assert.match(d.st.editado.content, /Poste o texto abaixo junto com o PDF anexado:\n```\n<:Brasao_brasil/); assert.deepEqual(Object.keys(d.st.editado.arq), ['portaria_gp_n0120122006.pdf']);
 });

@@ -84,3 +84,12 @@ export function numerosJud(mensagens, tipo) {
 }
 // Considerandos, um por linha: tira o "CONSIDERANDO" que a pessoa escreveu e a pontuação final, mas mantém o "que" (como no ato real)
 export const considerandosDe = txt => limpa(txt).split('\n').map(l => l.trim().replace(/^\**\s*considerando\s*\**\s*[:,]?\s*/i, '').replace(/[;.,\s]+$/, '')).filter(Boolean);
+
+// Mensagem que acompanha o PDF (sem o inteiro teor), como a divulgação dos decretos: cabeçalho, título, ementa, "(EM ANEXO)",
+// data e assinatura
+export function divulgacaoJud({ tipo, numero, data, ementa, assinante }, emojis = {}) {
+  const e = k => emojis[k] || `<:${EMOJIS_JUD[k].nome}:${EMOJIS_JUD[k].id}>`;
+  return [`${e('brasao')} **| SUPREMO TRIBUNAL FEDERAL**`, '-# Gabinete da Presidência', '',
+    `**${tituloJud(tipo, numero, data)}.**`, '', `*${ponto(ementa)}*`, '', '(EM ANEXO)', '',
+    `*Brasília, ${extensoRP(data)}.*`, '', '🖊️ *Assinado*', `${assinante.tratamento} **${assinante.nome}**`, assinante.cargo].join('\n');
+}
