@@ -1,7 +1,7 @@
 // Projetos do Legislativo (/projeto): projeto de lei, de lei complementar e proposta de emenda à Constituição.
 // Regras de texto, numeração e o texto em mensagem no modelo da Assembleia. Nada aqui chama o Discord.
 import { extensoRP } from '../tempo.js';
-import { limpa, artigosDe, divide, LIMITE } from '../atos/modelo.js';
+import { limpa, artigosDe, temArtigos, divide, LIMITE } from '../atos/modelo.js';
 export { divide, LIMITE };
 
 export const EMOJI_ASSEMBLEIA = '<:assembleia:1553844991690805419>', EMOJI_BRASAO_RFB = '<:Braso_Armas_Brasil:1542620191136026634>';
@@ -44,7 +44,8 @@ export const ehDivisao = l => /^(t[íi]tulo|cap[íi]tulo|se[çc][ãa]o|subse[çc
 export function artigosProjeto(corpo, tipo) {
   const itens = [];
   let bloco = [];
-  const fecha = () => { if (bloco.length) itens.push(...artigosDe(bloco.join('\n'))); bloco = []; };
+  const semMarca = !temArtigos(corpo);   // vale para o texto todo, não para cada capítulo
+  const fecha = () => { if (bloco.length) itens.push(...artigosDe(bloco.join('\n'), { semMarca })); bloco = []; };
   for (const l of limpa(corpo).split('\n')) { if (ehDivisao(l)) { fecha(); itens.push({ divisao: l.trim().toUpperCase() }); } else bloco.push(l); }
   fecha();
   const arts = itens;

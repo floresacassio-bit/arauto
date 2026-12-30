@@ -145,3 +145,25 @@ test('divulgação no Discord: idêntica ao modelo da Assembleia (Serraglio), co
   assert.match(t, /Maria do Rosário\n-# <:assembleia:\d+> Deputada Federal pelo Rio Grande do Sul\nPaulo Silva\n-# <:assembleia:\d+> Deputado Federal por São Paulo$/);
   assert.match(divulgacaoProjeto({ tipo: 'pec', numero: 1, data: D6, ementa: em, autores: autoresDe('X - PT/SP') }), /# ``PROPOSTA DE EMENDA À CONSTITUIÇÃO Nº 001\/2006``[\s\S]*🔖  \(X\)/);
 });
+
+test('texto sem "Art.": cada linha vira um artigo, com incisos, parágrafos e alíneas no artigo de cima', () => {
+  const { artigos } = artigosProjeto('Fica proibido o uso de X:\nI - em escolas;\nII - em hospitais, observado o seguinte:\na) nos horários de visita;\nA multa será de cem reais.\nParágrafo único. Dobra na reincidência.', 'pl');
+  assert.deepEqual(artigos.map(a => [a.texto, a.extras.length]), [['Fica proibido o uso de X:', 3], ['A multa será de cem reais.', 1], ['Esta lei entra em vigor na data de sua publicação.', 0]]);
+  const com = artigosProjeto('Art. 1º Fica proibido\no uso de X.', 'pl').artigos; assert.equal(com[0].texto, 'Fica proibido o uso de X.');   // com "Art.", a linha continua o artigo
+});
+
+test('/projeto "Mais texto": acrescenta blocos além dos 4.000 caracteres, corrige ou tira o último, e Editar não perde os blocos', async () => {
+  const d = discord(); await roda(form('0:p:0:0', { ...CAMPOS, corpo: 'Art. 1º Primeiro.' }), d);
+  assert.deepEqual(d.st.editado.components[0].components.map(c => c.custom_id), ['prj:pub', 'prj:edit', 'prj:mais', 'prj:nd', 'prj:can']);
+  const msg = () => { d.st.arquivos['rascunho.json'] = d.st.editado.arq['rascunho.json']; return { attachments: [{ filename: 'rascunho.json', url: 'https://cdn.test/rascunho.json' }] }; };
+  const rasc = () => JSON.parse(d.st.editado.arq['rascunho.json']);
+  let m = await roda({ ...base, type: 3, data: { custom_id: 'prj:mais' }, message: msg() }, d); assert.equal(m.data.components.length, 1);
+  await roda({ ...base, type: 5, data: { custom_id: 'prj:maisform', components: comp({ novo: 'Art. 2º ' + 'x'.repeat(3900) }) }, message: msg() }, d);
+  await roda({ ...base, type: 5, data: { custom_id: 'prj:maisform', components: comp({ novo: 'Art. 3º Terceiro.' }) }, message: msg() }, d);
+  assert.equal(rasc().artigos.length, 4); assert.match(d.st.editado.content, /3 blocos/);
+  m = await roda({ ...base, type: 3, data: { custom_id: 'prj:mais' }, message: msg() }, d); assert.equal(m.data.components[0].components[0].value, 'Art. 3º Terceiro.');
+  await roda({ ...base, type: 5, data: { custom_id: 'prj:maisform', components: comp({ ultimo: '', novo: '' }) }, message: msg() }, d);   // apagou o último
+  assert.equal(rasc().artigos.length, 3);
+  await roda({ ...form('0:p:0:0', { ...CAMPOS, corpo: 'Art. 1º Primeiro corrigido.' }), message: msg() }, d);
+  assert.equal(rasc().artigos[0].texto, 'Primeiro corrigido.'); assert.equal(rasc().artigos.length, 3);
+});

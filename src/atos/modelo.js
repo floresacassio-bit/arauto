@@ -49,14 +49,19 @@ export function autoridadeDe(tipo, cargo) {
 
 // Corpo → lista de artigos. Se o jogador já escreveu "Art. 1º ...", respeita; senão, o texto inteiro vira o Art. 1º.
 // Parágrafos (§), incisos e alíneas que vierem em linhas próprias ficam como linhas do mesmo artigo.
-export function artigosDe(corpo) {
+const RE_ART = /^art(?:igo)?\.?\s*(\d+)\s*[º°o.\-–—:]*\s*(.*)$/i;
+const RE_DENTRO = /^(§|par[áa]grafo\s+[úu]nico|[IVXLC]+\s*[-–—.)]|[a-z]\)|\d+\s*[-–—.)]|[-–—•*])/i;   // §, parágrafo único, inciso, alínea, item
+export const temArtigos = corpo => limpa(corpo).split('\n').some(l => RE_ART.test(l.trim()));
+// Texto com "Art. 1º": linha sem marca continua o artigo anterior. Texto sem nenhum "Art.": cada linha comum é um artigo novo
+// (numerado na ordem), e §, incisos e alíneas ficam no artigo de cima.
+export function artigosDe(corpo, { semMarca = !temArtigos(corpo) } = {}) {
   const linhas = limpa(corpo).split('\n').map(l => l.trim()).filter(Boolean);
   const arts = [];
   for (const l of linhas) {
-    const m = /^art(?:igo)?\.?\s*(\d+)\s*[º°o.\-–—:]*\s*(.*)$/i.exec(l);
+    const m = RE_ART.exec(l);
     if (m) arts.push({ texto: m[2].trim(), extras: [] });
-    else if (arts.length && /^(§|par[áa]grafo\s+[úu]nico|[IVXLC]+\s*[-–—.)]|[a-z]\)|\d+\s*[-–—.)]|[-–—•*])/i.test(l)) arts[arts.length - 1].extras.push(l.replace(/^[-•*]\s*/, ''));
-    else if (arts.length) arts[arts.length - 1].texto += ' ' + l;
+    else if (arts.length && RE_DENTRO.test(l)) arts[arts.length - 1].extras.push(l.replace(/^[-•*]\s*/, ''));
+    else if (arts.length && !semMarca) arts[arts.length - 1].texto += ' ' + l;
     else arts.push({ texto: l, extras: [] });
   }
   return arts.filter(a => a.texto || a.extras.length);
