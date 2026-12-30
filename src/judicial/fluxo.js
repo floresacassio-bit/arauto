@@ -1,12 +1,13 @@
 // /atojudicial: atos administrativos da Presidência do STF. Só o Presidente do STF (cargo em CARGOS_PRESIDENTE_STF_IDS) e a administração.
 // Formulário → prévia só para o autor → Finalizar (padrão: só para ele copiar) ou Publicar (opção "publico").
-// Formato padrão: mensagem de texto no modelo da Portaria GP nº 69/2019 (com ementa); PDF opcional, com o timbre da Presidência.
+// Formato: mensagem com o texto inteiro (padrão, modelo da Portaria GP nº 69/2019 com ementa) ou PDF com o timbre da Presidência,
+// acompanhado da mensagem de divulgação (cabeçalho, título, ementa, "(EM ANEXO)", data e assinatura), como nos decretos.
 // Sem banco: o rascunho viaja na própria prévia (rascunho.json), como no /ato e no /projeto.
 import { dataRP } from '../tempo.js';
 import { lerPausa } from '../pausa.js';
 import { CARGOS_ADMIN } from '../config.js';
 import { limpa, numeroEDataManual, numeroEDataTxt } from '../atos/modelo.js';
-import { TIPOS_JUD, tipoJudValido, tituloJud, arquivoJud, corpoJud, fundamentoJud, considerandosDe, assinanteJud, mensagemJud, numerosJud, divide, LIMITE, EMOJIS_JUD, VIGENCIA } from './modelo.js';
+import { TIPOS_JUD, tipoJudValido, tituloJud, arquivoJud, corpoJud, fundamentoJud, considerandosDe, assinanteJud, mensagemJud, divulgacaoJud, numerosJud, divide, LIMITE, EMOJIS_JUD, VIGENCIA } from './modelo.js';
 import { geraPdfJud } from './pdf.js';
 
 const API = 'https://discord.com/api/v10', enc = new TextEncoder();
@@ -18,8 +19,9 @@ export const ehInteracaoJudicial = i => (i.type === 2 && i.data && i.data.type =
 
 // Opções no custom_id: público, formato (m/p/a), Nitro
 const idDe = o => `${o.publico ? 1 : 0}:${/^[pma]$/.test(o.formato) ? o.formato : 'm'}:${o.nitro ? 1 : 0}`;
-const leOpcoes = r => ({ publico: r[0] === '1', formato: /^[pma]$/.test(r[1] || '') ? r[1] : 'm', nitro: r[2] === '1' });
-const NOME_FORMATO = { p: 'arquivo PDF', m: 'mensagem de texto', a: 'mensagem de texto e PDF' };
+const leOpcoes = r => ({ publico: r[0] === '1', formato: r[1] === 'm' ? 'm' : /^[pa]$/.test(r[1] || '') ? 'p' : 'm', nitro: r[2] === '1' });
+const NOME_FORMATO = { p: 'PDF, com a mensagem de divulgação (sem o inteiro teor)', m: 'mensagem com o texto inteiro' };
+const formatoDe = r => (r.formato === 'm' ? 'm' : 'p');   // "a" (mensagem e PDF) de versões antigas vale como PDF com divulgação
 
 const campo = (id, label, estilo, { max, valor, req, ph } = {}) => ({ type: 1, components: [{ type: 4, custom_id: id, label, style: estilo, max_length: max, required: !!req, value: valor ? String(valor).slice(0, max) : undefined, placeholder: ph }] });
 export function formularioJud(tipo, o, v = {}) {
@@ -87,10 +89,10 @@ const BOTOES = pub => [{ type: 1, components: [{ type: 2, style: 3, label: pub ?
 // Prévia: o próprio texto (1ª parte, como vai sair) e as informações do bot embaixo; o PDF vai junto se o formato tiver PDF
 async function previa(f, env, api, i, r) {
   const canal = env.STF_ATOS_CANAL_ID || i.channel_id, { numero, data, repetido, achou } = await numeroEData(env, api, canal, r.manual || {}, r.tipo);
-  const d = doc(r, numero, data), fmt = r.formato || 'm', emojis = await emojisDo(api, i.guild_id);
-  const completo = mensagemJud(d, emojis), partes = divide(completo, LIMITE(r.nitro));
+  const d = doc(r, numero, data), fmt = formatoDe(r), emojis = await emojisDo(api, i.guild_id);
+  const completo = fmt === 'm' ? mensagemJud(d, emojis) : divulgacaoJud(d, emojis), partes = divide(completo, LIMITE(r.nitro));
   const info = ['-# ─────────── prévia (só você vê) ───────────',
-    `Formato: **${NOME_FORMATO[fmt]}**${fmt !== 'p' ? ` — ${partes.length} parte(s) de até ${LIMITE(r.nitro).toLocaleString('pt-BR')} caracteres (${r.nitro ? 'com' : 'sem'} Nitro)${partes.length > 1 ? '; acima, só o começo' : ''}` : ''}.`,
+    `Formato: **${NOME_FORMATO[fmt]}**${fmt === 'm' ? ` — ${partes.length} parte(s) de até ${LIMITE(r.nitro).toLocaleString('pt-BR')} caracteres (${r.nitro ? 'com' : 'sem'} Nitro)${partes.length > 1 ? '; acima, só o começo' : ''}` : ''}.`,
     r.publico ? `Ao **Publicar**, sai em <#${canal}> para todos.` : 'Ao **Finalizar**, você recebe o texto pronto, só para você (nada sai no canal).',
     r.manual && (r.manual.numero || r.manual.data) ? `Número e data: **definidos por você** (${numeroEDataTxt(r.manual)}).` : `Número e data: **automáticos**${achou ? '' : ` (não achei ${TIPOS_JUD[r.tipo].nome.toLowerCase()}s anteriores em <#${canal}>: confira no botão **Nº e data**)`}.`,
     `Assina: **${r.assinante.tratamento} ${r.assinante.nome}**, Presidente do Supremo Tribunal Federal.`, r.corpo.modo === 'livre' ? 'Texto **livre**: a 1ª linha segue "RESOLVE," e as outras viram parágrafos (para artigos, comece com "Art. 1º").' : 'Texto em **artigos**, depois de "RESOLVE:".',
@@ -109,11 +111,11 @@ async function reabrivel(f, i) {
 
 async function finaliza(f, env, api, i) {
   const r = await lerRascunho(f, i), canal = env.STF_ATOS_CANAL_ID || i.channel_id, { numero, data } = await numeroEData(env, api, canal, r.manual || {}, r.tipo);
-  const d = doc(r, numero, data), fmt = r.formato || 'm', titulo = tituloJud(r.tipo, numero, data), completo = mensagemJud(d, await emojisDo(api, i.guild_id));
+  const d = doc(r, numero, data), fmt = formatoDe(r), titulo = tituloJud(r.tipo, numero, data), emojis = await emojisDo(api, i.guild_id), completo = mensagemJud(d, emojis), div = divulgacaoJud(d, emojis);
   const arq = fmt !== 'm' ? [{ nome: arquivoJud(r.tipo, numero, data), bytes: await geraPdfJud(d), tipo: 'application/pdf' }] : [], cab = { Authorization: 'Bot ' + env.DISCORD_BOT_TOKEN };
   const erroCanal = st => new Error(st === 403 || st === 404 ? `O bot não consegue enviar em <#${canal}> (${st}). Dê a ele "Ver canal", "Enviar mensagens" e "Anexar arquivos" nesse canal.` : 'O Discord recusou a publicação: ' + st);
   if (r.publico) {
-    if (fmt === 'p') { const x = await comArquivos(f, 'POST', `${API}/channels/${canal}/messages`, { content: `**${titulo}.**\n*${r.ementa}*`.slice(0, 2000), allowed_mentions: { parse: [] } }, arq, cab); if (!x.ok) throw erroCanal(x.status); }
+    if (fmt === 'p') { const x = await comArquivos(f, 'POST', `${API}/channels/${canal}/messages`, { content: div.slice(0, 2000), allowed_mentions: { parse: [] } }, arq, cab); if (!x.ok) throw erroCanal(x.status); }
     else {
       const partes = divide(completo, 2000);
       for (let k = 0; k < partes.length; k++) {
@@ -125,7 +127,7 @@ async function finaliza(f, env, api, i) {
     }
     await patchJson(f, i, { content: `✅ **${titulo}** publicado(a) em <#${canal}>.`, components: [], attachments: [] }); return;
   }
-  if (fmt === 'p') { const x = await comArquivos(f, 'PATCH', interno(i), { content: `✅ **${titulo}** pronto(a) (só você vê). O PDF está anexado.`, components: [] }, arq); if (!x.ok) throw new Error('O Discord recusou a mensagem final: ' + x.status); return; }
+  if (fmt === 'p') { const x = await comArquivos(f, 'PATCH', interno(i), { content: `✅ **${titulo}** pronto(a) (só você vê). Poste o texto abaixo junto com o PDF anexado:\n\`\`\`\n${div.replace(/```/g, "'''")}\n\`\`\``.slice(0, 2000), components: [] }, arq); if (!x.ok) throw new Error('O Discord recusou a mensagem final: ' + x.status); return; }
   const partes = divide(completo, LIMITE(r.nitro));
   const x = await comArquivos(f, 'PATCH', interno(i), { content: `✅ **${titulo}** pronto(a) (só você vê). Abaixo, em ${partes.length} parte(s) de até ${LIMITE(r.nitro).toLocaleString('pt-BR')} caracteres (${r.nitro ? 'com' : 'sem'} Nitro), o texto para copiar e colar, na ordem.${arq.length ? ' O PDF está anexado.' : ''}`, components: [] }, arq);
   if (!x.ok) throw new Error('O Discord recusou a mensagem final: ' + x.status);

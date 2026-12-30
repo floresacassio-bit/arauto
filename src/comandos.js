@@ -18,7 +18,7 @@ export const COMANDOS = [
   ] },
   { name: 'atojudicial', description: 'Ato da Presidência do STF (portaria, resolução...) no modelo do Diário da Justiça Eletrônico', type: 1, contexts: [0], options: [
     { type: 3, name: 'tipo', description: 'Tipo do ato', required: true, choices: [{ name: 'Portaria', value: 'portaria' }, { name: 'Resolução', value: 'resolucao' }, { name: 'Instrução Normativa', value: 'instrucao' }, { name: 'Ato', value: 'ato' }] },
-    { type: 3, name: 'formato', description: 'Como sai: mensagem de texto (padrão), PDF ou os dois', required: false, choices: [{ name: 'Mensagem de texto', value: 'm' }, { name: 'Arquivo PDF', value: 'p' }, { name: 'Mensagem e PDF', value: 'a' }] },
+    { type: 3, name: 'formato', description: 'Mensagem com o texto inteiro (padrão) ou PDF com mensagem de divulgação (EM ANEXO)', required: false, choices: [{ name: 'Mensagem com o texto inteiro', value: 'm' }, { name: 'PDF + mensagem de divulgação', value: 'p' }] },
     { type: 5, name: 'nitro', description: 'Tenho Nitro: dividir a mensagem em partes de 4.000 caracteres (sem Nitro: 2.000)', required: false },
     { type: 5, name: 'publico', description: 'Publicar no canal para todos (padrão: não; o ato fica só para você copiar)', required: false },
   ] },
