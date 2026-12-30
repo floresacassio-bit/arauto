@@ -13,6 +13,7 @@ export const COMANDOS = [
     { type: 3, name: 'formato', description: 'Como sai: arquivo PDF (padrão), mensagem de texto ou os dois', required: false, choices: [{ name: 'Arquivo PDF', value: 'p' }, { name: 'Mensagem de texto', value: 'm' }, { name: 'PDF e mensagem', value: 'a' }] },
     { type: 5, name: 'nitro', description: 'Tenho Nitro: dividir a mensagem em partes de 4.000 caracteres (sem Nitro: 2.000)', required: false },
     { type: 5, name: 'publico', description: 'Publicar no canal para todos (padrão: não; o projeto fica só para você copiar)', required: false },
+    { type: 5, name: 'urgencia', description: 'Pedir regime de urgência (padrão: não)', required: false },
     { type: 11, name: 'assinatura', description: 'Assinatura pronta do 1º autor (gere em /assinatura, no site do bot). Sem ela, sai só o nome.', required: false },
   ] },
   { name: 'ato', description: 'Cria um ato do Executivo (decreto, portaria, mensagem...) com prévia em PDF antes de publicar', type: 1, contexts: [0], options: [

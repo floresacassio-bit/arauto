@@ -4,7 +4,10 @@ import { extensoRP } from '../tempo.js';
 import { limpa, artigosDe, divide, LIMITE } from '../atos/modelo.js';
 export { divide, LIMITE };
 
-export const EMOJI_ASSEMBLEIA = '<:assembleia:1553844991690805419>';
+export const EMOJI_ASSEMBLEIA = '<:assembleia:1553844991690805419>', EMOJI_BRASAO_RFB = '<:Braso_Armas_Brasil:1542620191136026634>';
+// "Deputado Federal pelo Paraná": a preposição certa de cada UF
+const UFS = { AC: 'pelo Acre', AL: 'por Alagoas', AP: 'pelo Amapá', AM: 'pelo Amazonas', BA: 'pela Bahia', CE: 'pelo Ceará', DF: 'pelo Distrito Federal', ES: 'pelo Espírito Santo', GO: 'por Goiás', MA: 'pelo Maranhão', MT: 'por Mato Grosso', MS: 'por Mato Grosso do Sul', MG: 'por Minas Gerais', PA: 'pelo Pará', PB: 'pela Paraíba', PR: 'pelo Paraná', PE: 'por Pernambuco', PI: 'pelo Piauí', RJ: 'pelo Rio de Janeiro', RN: 'pelo Rio Grande do Norte', RS: 'pelo Rio Grande do Sul', RO: 'por Rondônia', RR: 'por Roraima', SC: 'por Santa Catarina', SP: 'por São Paulo', SE: 'por Sergipe', TO: 'pelo Tocantins' };
+export const deputadoPor = a => `${a.fem ? 'Deputada' : 'Deputado'} Federal${UFS[a.uf] ? ' ' + UFS[a.uf] : a.uf ? ' — ' + a.uf : ''}`;
 // verbo: fórmula antes dos artigos; demo: nome no artigo de vigência; arq: prefixo do arquivo; re: como achar o número no canal
 export const TIPOS_PROJ = {
   pl:  { nome: 'Projeto de Lei', maiusc: 'PROJETO DE LEI', verbo: 'A ASSEMBLEIA NACIONAL decreta:', demo: 'Esta lei', vig: 'Esta lei entra em vigor na data de sua publicação.', arq: 'pl' },
@@ -78,4 +81,24 @@ export function mensagemProjeto({ tipo, numero, data, ementa, autores, artigos, 
   l.push(`Sala das Sessões, ${extensoRP(data)}.`);
   for (const a of autores) l.push('', '🖊️ ***Assinado***', `*${a.nome.toUpperCase()}*`, cargoAutor(a));
   return l.join('\n');
+}
+
+// Mensagem de divulgação que acompanha o PDF (e a prévia no Discord), no modelo da Assembleia
+const MATERIAS = [['pl', '📗', 'Projeto de Lei Ordinária (PL)'], ['pec', '🔖', 'Projeto de Emenda à Constituição (PEC)'], ['ple', '📕', 'Projeto de Lei Estadual (PLE)'], ['mp', '📒', 'Medida Provisória (MP)'], ['ppa', '💰', 'Plano Plurianual (PPA)']];
+const partUf = a => [a.partido, a.uf].filter(Boolean).join('/');
+const dep = a => `Dep. ${a.nome}${partUf(a) ? ` (${partUf(a)})` : ''}`;
+export const tituloCurto = (tipo, numero, data) => `${TIPOS_PROJ[tipo].maiusc} Nº ${p3(numero)}/${data.ano}`;
+export function divulgacaoProjeto({ tipo, numero, data, ementa, autores }, { urgente = false } = {}) {
+  const [a0, ...co] = autores, x = c => c ? '(X)' : '(  )';
+  const materias = MATERIAS.map(([t, e, n]) => `${e}  ${x(t === tipo)} ${n}`);
+  materias.push(`📓  ${x(tipo === 'plp')} Outro: ${tipo === 'plp' ? 'Projeto de Lei Complementar (PLP)' : '(Especificar)'}`);
+  return [
+    `${EMOJI_BRASAO_RFB} **| REPÚBLICA FEDERAL DO BRASIL**`, `${EMOJI_ASSEMBLEIA} **| ASSEMBLEIA NACIONAL**`,
+    `-# Gabinete d${a0.fem ? 'a Deputada' : 'o Deputado'} ${a0.nome}${a0.uf || a0.partido ? ' — ' + [a0.uf, a0.partido].filter(Boolean).join('/') : ''}`, '',
+    `# \`\`${tituloCurto(tipo, numero, data)}\`\``, '',
+    `**Autor(a):** ${dep(a0)}`, `**Coautor(es):** ${co.length ? co.map(dep).join('; ') : 'N/A'}`, `**Ementa:** ${ementa}`, '',
+    '**Tipo de matéria:**', ...materias, '',
+    '**Regime de Urgência:**', `🟢 ${x(urgente)} Sim`, `🔴 ${x(!urgente)} Não`, '',
+    '**ASSINATURA**', ...autores.flatMap(a => [a.nome, `-# ${EMOJI_ASSEMBLEIA} ${deputadoPor(a)}`]),
+  ].join('\n');
 }

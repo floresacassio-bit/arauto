@@ -4,7 +4,7 @@ import { webcrypto } from 'node:crypto';
 import { PDFDocument } from 'pdf-lib';
 import { trataInteracao } from '../src/interacoes.js';
 import { COMANDOS } from '../src/comandos.js';
-import { autoresDe, mensagemProjeto, numerosProjeto, artigosProjeto, tituloProjeto, arquivoProjeto } from '../src/projetos/modelo.js';
+import { divulgacaoProjeto, autoresDe, mensagemProjeto, numerosProjeto, artigosProjeto, tituloProjeto, arquivoProjeto } from '../src/projetos/modelo.js';
 import { geraPdfProjeto } from '../src/projetos/pdf.js';
 import { execFileSync } from 'node:child_process';
 import { writeFileSync, mkdtempSync } from 'node:fs';
@@ -70,22 +70,22 @@ const CAMPOS = { ementa: 'Institui o Cadastro Nacional de Obras de Arte Especiai
 const finalizar = async d => { d.st.arquivos['rascunho.json'] = d.st.editado.arq['rascunho.json']; return roda({ ...base, type: 3, data: { custom_id: 'prj:pub' }, message: { attachments: [{ filename: 'rascunho.json', url: 'https://cdn.test/rascunho.json' }] } }, d); };
 
 test('/projeto: registrado, só para Deputados e administração, abre o formulário', async () => {
-  const c = COMANDOS.find(x => x.name === 'projeto'); assert.deepEqual(c.options.map(o => o.name), ['tipo', 'formato', 'nitro', 'publico', 'assinatura']);
+  const c = COMANDOS.find(x => x.name === 'projeto'); assert.deepEqual(c.options.map(o => o.name), ['tipo', 'formato', 'nitro', 'publico', 'urgencia', 'assinatura']);
   const d = discord();
   const neg = await roda({ ...base, member: { roles: ['X'], user: { id: 'Z' } }, type: 2, data: { type: 1, name: 'projeto', options: [{ name: 'tipo', value: 'pl' }] } }, d);
   assert.match(neg.data.content, /Deputados/);
   const r = await roda({ ...base, type: 2, data: { type: 1, name: 'projeto', options: [{ name: 'tipo', value: 'plp' }, { name: 'formato', value: 'm' }] } }, d);
-  assert.equal(r.type, 9); assert.equal(r.data.custom_id, 'prj:form:plp:0:m:0'); assert.equal(r.data.components.length, 5);
+  assert.equal(r.type, 9); assert.equal(r.data.custom_id, 'prj:form:plp:0:m:0:0'); assert.equal(r.data.components.length, 5);
 });
 
 test('/projeto PDF privado: prévia com número seguinte do canal; Finalizar entrega PDF e cabeçalho, sem postar', async () => {
   const d = discord([{ content: '**PROJETO DE LEI N° 006, DE 1 DE MAIO DE 2004**' }]);
   await roda(form('0:p:0', { ...CAMPOS, corpo: 'Art. 1º Fica X.' }), d);
-  assert.match(d.st.editado.content, /PROJETO DE LEI N° 007, DE 20 DE DEZEMBRO DE 2006/); assert.equal(d.st.editado.components[0].components[0].label, 'Finalizar');
+  assert.match(d.st.editado.content, /^<:Braso_Armas_Brasil:\d+> \*\*\| REPÚBLICA FEDERAL DO BRASIL\*\*\n/); assert.match(d.st.editado.content, /# ``PROJETO DE LEI Nº 007\/2006``/); assert.match(d.st.editado.content, /🔴 \(X\) Não/); assert.match(d.st.editado.content, /prévia \(só você vê\)/); assert.equal(d.st.editado.components[0].components[0].label, 'Finalizar');
   assert.deepEqual(Object.keys(d.st.editado.arq), ['previa_pl007_2006_souza.pdf', 'rascunho.json']);
   await finalizar(d);
   assert.ok(!d.st.enviado && !d.st.postados.length);
-  assert.match(d.st.editado.content, /pronto \(só você vê\)\. Texto para copiar:\n```\n<:assembleia:\d+> \*\*\| ASSEMBLEIA NACIONAL\*\*/); assert.deepEqual(Object.keys(d.st.editado.arq), ['pl007_2006_souza.pdf']);
+  assert.match(d.st.editado.content, /pronto \(só você vê\)\. Texto para copiar:\n```\n<:Braso_Armas_Brasil:\d+> \*\*\| REPÚBLICA FEDERAL DO BRASIL\*\*\n<:assembleia:\d+> \*\*\| ASSEMBLEIA NACIONAL\*\*\n-# Gabinete da Deputada Maria Souza — RS\/PT/); assert.deepEqual(Object.keys(d.st.editado.arq), ['pl007_2006_souza.pdf']);
 });
 
 test('/projeto mensagem: privado em partes para copiar (sem e com Nitro); público posta em mensagens de até 2.000', async () => {
@@ -123,12 +123,25 @@ test('/projeto com assinatura anexada: confere, mostra "Continuar" com a imagem 
   const d = discord(); d.st.arquivos['ass.png'] = ASS;
   const r = await roda({ ...base, type: 2, data: { type: 1, name: 'projeto', options: [{ name: 'tipo', value: 'pl' }, { name: 'assinatura', value: 'A1' }], resolved: { attachments: { A1: { url: 'https://cdn.test/ass.png', size: ASS.length, filename: 'ass.png' } } } } }, d);
   assert.equal(r.type, 5); assert.match(d.st.editado.content, /Assinatura recebida/); assert.deepEqual(Object.keys(d.st.editado.arq), ['assinatura.png']);
-  assert.equal(d.st.editado.components[0].components[0].custom_id, 'prj:cont:pl:0:p:0');
-  const f2 = await roda({ ...base, type: 3, data: { custom_id: 'prj:cont:pl:0:p:0' } }, d); assert.equal(f2.type, 9);
+  assert.equal(d.st.editado.components[0].components[0].custom_id, 'prj:cont:pl:0:p:0:0');
+  const f2 = await roda({ ...base, type: 3, data: { custom_id: 'prj:cont:pl:0:p:0:0' } }, d); assert.equal(f2.type, 9);
   d.st.arquivos['assinatura.png'] = ASS;
   await roda({ ...form('0:p:0', { ...CAMPOS, corpo: 'Art. 1º Fica X.' }), message: { attachments: [{ filename: 'assinatura.png', url: 'https://cdn.test/assinatura.png' }] } }, d);
   assert.deepEqual(Object.keys(d.st.editado.arq), ['previa_pl001_2006_souza.pdf', 'rascunho.json', 'assinatura.png']); assert.match(d.st.editado.content, /a que você anexou/);
   d.st.arquivos['rascunho.json'] = d.st.editado.arq['rascunho.json'];
   await roda({ ...base, type: 3, data: { custom_id: 'prj:pub' }, message: { attachments: [{ filename: 'rascunho.json', url: 'https://cdn.test/rascunho.json' }, { filename: 'assinatura.png', url: 'https://cdn.test/assinatura.png' }] } }, d);
   assert.deepEqual(Object.keys(d.st.editado.arq), ['pl001_2006_souza.pdf']);
+});
+
+test('divulgação no Discord: idêntica ao modelo da Assembleia (Serraglio), com coautores, PLP em "Outro" e urgência', () => {
+  const D6 = { dia: 28, mes: 6, ano: 2006 }, em = 'Dispõe sobre o conflito de interesses.';
+  assert.equal(divulgacaoProjeto({ tipo: 'pl', numero: 7, data: D6, ementa: em, autores: autoresDe('Osmar Serraglio - PMDB/PR') }), [
+    '<:Braso_Armas_Brasil:1542620191136026634> **| REPÚBLICA FEDERAL DO BRASIL**', '<:assembleia:1553844991690805419> **| ASSEMBLEIA NACIONAL**', '-# Gabinete do Deputado Osmar Serraglio — PR/PMDB', '',
+    '# ``PROJETO DE LEI Nº 007/2006``', '', '**Autor(a):** Dep. Osmar Serraglio (PMDB/PR)', '**Coautor(es):** N/A', '**Ementa:** ' + em, '',
+    '**Tipo de matéria:**', '📗  (X) Projeto de Lei Ordinária (PL)', '🔖  (  ) Projeto de Emenda à Constituição (PEC)', '📕  (  ) Projeto de Lei Estadual (PLE)', '📒  (  ) Medida Provisória (MP)', '💰  (  ) Plano Plurianual (PPA)', '📓  (  ) Outro: (Especificar)', '',
+    '**Regime de Urgência:**', '🟢 (  ) Sim', '🔴 (X) Não', '', '**ASSINATURA**', 'Osmar Serraglio', '-# <:assembleia:1553844991690805419> Deputado Federal pelo Paraná'].join('\n'));
+  const t = divulgacaoProjeto({ tipo: 'plp', numero: 2, data: D6, ementa: em, autores: autoresDe('Deputada Maria do Rosário - PT/RS\nPaulo Silva - PDT/SP') }, { urgente: true });
+  assert.match(t, /\*\*Coautor\(es\):\*\* Dep\. Paulo Silva \(PDT\/SP\)/); assert.match(t, /📓  \(X\) Outro: Projeto de Lei Complementar \(PLP\)/); assert.match(t, /🟢 \(X\) Sim\n🔴 \(  \) Não/);
+  assert.match(t, /Maria do Rosário\n-# <:assembleia:\d+> Deputada Federal pelo Rio Grande do Sul\nPaulo Silva\n-# <:assembleia:\d+> Deputado Federal por São Paulo$/);
+  assert.match(divulgacaoProjeto({ tipo: 'pec', numero: 1, data: D6, ementa: em, autores: autoresDe('X - PT/SP') }), /# ``PROPOSTA DE EMENDA À CONSTITUIÇÃO Nº 001\/2006``[\s\S]*🔖  \(X\)/);
 });
