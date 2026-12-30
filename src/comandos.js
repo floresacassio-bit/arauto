@@ -12,5 +12,6 @@ export const COMANDOS = [
     { type: 3, name: 'tipo', description: 'Tipo do ato', required: true, choices: [{ name: 'Decreto', value: 'decreto' }, { name: 'Portaria', value: 'portaria' }, { name: 'Mensagem', value: 'mensagem' }, { name: 'Ofício', value: 'oficio' }, { name: 'Instrução Normativa', value: 'instrucao' }] },
     { type: 5, name: 'ia', description: 'Usar a IA para organizar o texto (padrão: sim)', required: false },
     { type: 11, name: 'assinatura', description: 'Assinatura pronta (gere em /assinatura, no site do bot). Sem ela, sai só o nome.', required: false },
+    { type: 5, name: 'publico', description: 'Publicar no canal para todos (padrão: não; o ato final fica só para você copiar)', required: false },
   ] },
 ];
