@@ -162,3 +162,68 @@ export function divulgacao({ tipo, numero, data, ementa, assinante }) {
     ...(assinante && assinante.cargo ? [assinante.cargo] : []),
   ].join('\n');
 }
+
+// ---- Preâmbulo, considerandos e texto completo em mensagem ----
+// Fundamento padrão de cada órgão, quando quem assina deixa em branco (modelos do servidor)
+export const FUNDAMENTO_PADRAO = {
+  presidencia: 'no uso da atribuição que lhe confere o art. 93 da Constituição da República Federal do Brasil',
+  pcm: 'no exercício das atribuições previstas nos arts. 85, 102 e 107, inciso III, da Constituição da República Federal do Brasil',
+  ministerio: 'no exercício das atribuições de direção ministerial previstas no art. 102, § 1º, da Constituição da República Federal do Brasil',
+  orgao: 'no uso de suas atribuições',
+};
+// Quem fala no preâmbulo: "O PRESIDENTE DA REPÚBLICA", "O GOVERNO FEDERAL, por seu Presidente do Conselho de Ministros", "A MINISTRA DE ESTADO DA ...".
+export function autoridadeAto(tipo, cargo) {
+  const org = orgaoDe(cargo);
+  if (org.tipo === 'pcm') return { neg: 'O GOVERNO FEDERAL', meio: ', por seu Presidente do Conselho de Ministros, ' };
+  let aut = autoridadeDe(tipo, cargo);
+  if (!aut) return null;
+  if (org.tipo === 'ministerio') aut = aut.replace(/^(\S+\s+MINISTR[OA])\s+(?!DE ESTADO)/, '$1 DE ESTADO ');
+  return { neg: aut, meio: ', ' };
+}
+// Fundamento sem o verbo final ("decreta:"/"resolve:"), para ir antes dos considerandos
+export const semVerbo = f => String(f || '').replace(/[\s,;]*(decreta|resolve)\s*:?\s*$/i, '').trim();
+// Considerandos digitados: um por linha; tira "CONSIDERANDO (que)" do começo e a pontuação do fim
+export const considerandosDe = txt => limpa(txt).split('\n').map(l => l.trim().replace(/^considerando\s*(?:que\s+)?[:,]?\s*/i, '').replace(/[;.,\s]+$/, '')).filter(Boolean);
+
+const p3 = n => String(n).padStart(3, '0');
+const prefixoMsg = n => n < 10 ? `Art. ${n}º` : `Art. ${n}.`;
+// Texto completo do ato para colar no Discord, no modelo do servidor
+export function mensagemAto({ tipo, numero, data, ementa, fundamento, considerandos = [], artigos, assinante, referendas: refs = [] }) {
+  const T = TIPOS[tipo], org = orgaoDe(assinante && assinante.cargo), E = EMOJIS_ATOS;
+  const icone = org.tipo === 'presidencia' ? E.PRESIDENCIA : org.tipo === 'pcm' ? E.PCM : E.ORGAO;
+  const l3 = org.tipo === 'ministerio' || org.tipo === 'orgao' ? '📄' : E.CONSTITUICAO;
+  const linhas = [`${E.BRASAO} **| REPÚBLICA FEDERAL DO BRASIL**`, `${icone} **| ${org.nome}**`, `${l3} **| ${T.maiusc} Nº ${p3(numero)}/${data.ano}**`, '', `*${String(ementa || '').replace(/\s+/g, ' ').trim()}*`, ''];
+  if (T.estilo === 'artigos') {
+    const aut = autoridadeAto(tipo, assinante && assinante.cargo) || { neg: T.autoridade || '', meio: ', ' };
+    const fund = semVerbo(fundamento) || FUNDAMENTO_PADRAO[org.tipo];
+    linhas.push(`**${aut.neg}**${aut.meio}${fund},`, '');
+    considerandos.forEach(c => linhas.push(`**CONSIDERANDO** ${c};`, ''));
+    linhas.push(`**${T.verbo.toUpperCase()}:**`, '');
+    artigos.forEach((a, k) => { linhas.push([a.texto ? `**${prefixoMsg(k + 1)}** ${a.texto}` : `**${prefixoMsg(k + 1)}**`, ...a.extras].join('\n'), ''); });
+  } else {
+    if (fundamento) linhas.push(fundamento, '');
+    artigos.forEach(a => linhas.push([a.texto, ...a.extras].filter(Boolean).join('\n'), ''));
+  }
+  linhas.push(`*Brasília, ${extensoRP(data)}.*`);
+  for (const p of [assinante, ...refs].filter(Boolean)) linhas.push('', '🖊️ *Assinado*', `**${String(p.nome || '').toUpperCase()}**`, ...(p.cargo ? [p.cargo] : []));
+  return linhas.join('\n');
+}
+
+// Divide o texto em partes de até `limite` caracteres, sem cortar no meio de um parágrafo (se der) nem de uma palavra.
+// Discord: 2.000 caracteres por mensagem sem Nitro; 4.000 com Nitro.
+export function divide(texto, limite = 2000) {
+  const partes = []; let cur = '';
+  const poe = bloco => { if (!cur) cur = bloco; else if ((cur + '\n\n' + bloco).length <= limite) cur += '\n\n' + bloco; else { partes.push(cur); cur = bloco; } };
+  for (const par of String(texto).split(/\n{2,}/)) {
+    if (par.length <= limite) { poe(par); continue; }
+    for (const linha of par.split('\n')) {
+      if (linha.length <= limite) { if (cur && (cur + '\n' + linha).length <= limite && !cur.endsWith('\n\n')) cur += '\n' + linha; else poe(linha); continue; }
+      let resto = linha;
+      while (resto.length > limite) { let k = resto.lastIndexOf(' ', limite); if (k < limite * 0.5) k = limite; poe(resto.slice(0, k).trim()); resto = resto.slice(k).trim(); }
+      if (resto) poe(resto);
+    }
+  }
+  if (cur) partes.push(cur);
+  return partes;
+}
+export const LIMITE = nitro => nitro ? 4000 : 2000;

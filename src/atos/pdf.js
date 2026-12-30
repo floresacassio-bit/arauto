@@ -3,7 +3,7 @@
 import { novoPdf, ops, largura, limpaTexto } from './pdfmin.js';
 import { BRASAO, ASSINATURA_PADRAO } from './imagens.js';
 import { pngCru, deBase64 } from './pngcru.js';
-import { TIPOS, tituloAto, fechoAto, prefixoArt, autoridadeDe } from './modelo.js';
+import { TIPOS, tituloAto, fechoAto, prefixoArt, autoridadeAto, semVerbo } from './modelo.js';
 
 const L = 595.28, A = 841.89, M = 72, LARG = L - 2 * M;      // A4 em pontos; margem de 1 polegada
 const TAM = 15, LINHA = 24;                                  // corpo: 15 pt, linha exata de 24 pt
@@ -70,6 +70,11 @@ export async function geraPdf(ato) {
   paragrafo([{ t: ato.ementa, f: 'neg' }], { s: 12.2, lh: 22, esq: 180, prim: 18.6, cor: VERMELHO, ajuste: 0.78 });
   vazia();
   if (ato.preambulo) paragrafo(ato.preambulo.neg ? [{ t: ato.preambulo.neg, f: 'neg' }, { t: ato.preambulo.resto, f: 'reg' }] : [{ t: ato.preambulo.resto, f: 'reg' }], { prim: 35.4 });
+  // Considerandos (se houver): um parágrafo cada, e o verbo ("DECRETA:"/"RESOLVE:") sozinho na linha seguinte
+  if (ato.considerandos && ato.considerandos.length) {
+    for (const c of ato.considerandos) { vazia(8); paragrafo([{ t: 'CONSIDERANDO', f: 'neg' }, { t: ' ' + c + ';', f: 'reg' }], { prim: 35.4 }); }
+    vazia(8); paragrafo([{ t: ato.verbo.toUpperCase() + ':', f: 'neg' }], { prim: 35.4, justifica: false });
+  }
   for (const a of ato.artigos) {
     vazia();
     if (a.texto || !a.extras.length) paragrafo(a.prefixo ? [{ t: a.prefixo, f: 'neg' }, { t: ' ' + a.texto, f: 'reg' }] : [{ t: a.texto, f: 'reg' }], { prim: 35.4 });
@@ -105,14 +110,15 @@ export async function geraPdf(ato) {
 
 // Monta o ato completo a partir do rascunho aprovado.
 // assinante: { nome, cargo?, imagem?: { alfaPng, tinta }, padrao?: true (usa a assinatura do modelo) }
-export function montaAto({ tipo = 'decreto', numero, data, ementa, fundamento, artigos, referendas = [], assinante }) {
+export function montaAto({ tipo = 'decreto', numero, data, ementa, fundamento, considerandos = [], artigos, referendas = [], assinante }) {
   const T = TIPOS[tipo], ass = typeof assinante === 'string' ? { nome: assinante, padrao: true } : assinante;
   let preambulo = null;
   if (T.estilo === 'artigos') {
-    const aut = autoridadeDe(tipo, ass.cargo);
+    const aut = autoridadeAto(tipo, ass.cargo);
     if (!aut) throw new Error(`Informe o cargo de quem assina (campo "Quem assina": Nome - Cargo): ${T.nome.toLowerCase()} começa com "O/A <CARGO>, no uso das atribuições...".`);
-    preambulo = { neg: aut, resto: ', ' + fundamento };
+    // Com considerandos, o preâmbulo termina em vírgula e o verbo vem depois deles
+    preambulo = { neg: aut.neg, resto: aut.meio.replace(/^, /, ', ') + (considerandos.length ? semVerbo(fundamento) + ',' : fundamento) };
   } else if (fundamento) preambulo = { neg: '', resto: fundamento };
   const mostraCargo = !(tipo === 'decreto' && /^presidente da rep[uú]blica$/i.test(String(ass.cargo || '').trim()));
-  return { tipo, numero, data, ementa, preambulo, referendas, assinante: ass, mostraCargo, fecho: fechoAto(data, tipo), artigos: artigos.map((a, i) => ({ ...a, prefixo: T.estilo === 'artigos' ? prefixoArt(i + 1) : '' })) };
+  return { tipo, numero, data, ementa, preambulo, considerandos: T.estilo === 'artigos' ? considerandos : [], verbo: T.verbo || '', referendas, assinante: ass, mostraCargo, fecho: fechoAto(data, tipo), artigos: artigos.map((a, i) => ({ ...a, prefixo: T.estilo === 'artigos' ? prefixoArt(i + 1) : '' })) };
 }

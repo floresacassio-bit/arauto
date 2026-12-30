@@ -13,5 +13,7 @@ export const COMANDOS = [
     { type: 5, name: 'ia', description: 'Usar a IA para organizar o texto (padrão: sim)', required: false },
     { type: 11, name: 'assinatura', description: 'Assinatura pronta (gere em /assinatura, no site do bot). Sem ela, sai só o nome.', required: false },
     { type: 5, name: 'publico', description: 'Publicar no canal para todos (padrão: não; o ato final fica só para você copiar)', required: false },
+    { type: 3, name: 'formato', description: 'Como o ato sai: arquivo PDF (padrão), mensagem de texto ou os dois', required: false, choices: [{ name: 'Arquivo PDF', value: 'p' }, { name: 'Mensagem de texto', value: 'm' }, { name: 'PDF e mensagem', value: 'a' }] },
+    { type: 5, name: 'nitro', description: 'Tenho Nitro: dividir a mensagem em partes de 4.000 caracteres (sem Nitro: 2.000)', required: false },
   ] },
 ];
