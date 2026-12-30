@@ -25,3 +25,12 @@ export const AVISO_PUBLICO = false;
 export const ATOS = {
   PRESIDENTE_NOME: 'JOSÉ SARNEY DE ARAÚJO COSTA',   // assinatura do decreto (e a imagem da assinatura do modelo)
 };
+
+// Emojis do servidor usados no texto de divulgação dos atos (o cabeçalho que vai no canal, acima do PDF)
+export const EMOJIS_ATOS = {
+  BRASAO: '<:Brasao_brasil:1542621330816635042>',
+  PRESIDENCIA: '<:presidente_bandeira:1553846106247397376>',
+  PCM: '<:premie:1553844957700423853>',
+  CONSTITUICAO: '<:constituicao:1553846373307260969>',
+  ORGAO: '🏛️',   // ministérios e demais órgãos
+};

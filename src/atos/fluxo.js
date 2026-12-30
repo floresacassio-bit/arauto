@@ -7,7 +7,7 @@ import { CARGOS_ADMIN, ATOS } from '../config.js';
 import { geraPdf, montaAto } from './pdf.js';
 import { organizaComIA } from './ia.js';
 import { validaAssinaturaPronta, ErroAssinatura, MAX_BYTES } from './assinatura.js';
-import { TIPOS, tipoValido, limpa, fundamento as fundamentoDe, itensDe, comVigencia, assinantesDe, autoridadeDe, proximoNumero, tituloAto, nomeArquivo, numeroEDataManual, numeroEDataTxt, numerosDe } from './modelo.js';
+import { TIPOS, tipoValido, limpa, fundamento as fundamentoDe, itensDe, comVigencia, assinantesDe, autoridadeDe, proximoNumero, tituloAto, nomeArquivo, numeroEDataManual, numeroEDataTxt, numerosDe, divulgacao } from './modelo.js';
 
 const json = o => new Response(JSON.stringify(o), { headers: { 'content-type': 'application/json' } });
 const so_voce = content => json({ type: 4, data: { content, flags: 64 } });
@@ -126,7 +126,8 @@ async function mostraPrevia(f, env, api, i, rasc, png) {
   const { numero, data, repetido } = await numeroEData(env, api, canal, rasc.manual || {}, rasc.tipo);
   const ato = montaDoRascunho(env, rasc, numero, data, png);
   const pdf = await geraPdf(ato), titulo = tituloAto(rasc.tipo, numero, data), manual = rasc.manual && (rasc.manual.numero || rasc.manual.data);
-  const texto = [`📄 **Prévia — ${titulo}**`, `*${rasc.ato.ementa}*`, '', `Confira o PDF abaixo. Ao **Publicar**, ele sai em <#${canal}>, assinado por **${rasc.assinante.nome}**.`, manual ? `Número e data: **definidos por você** (${numeroEDataTxt(rasc.manual)}); o que faltou é automático. Use **Nº e data** para mudar.` : 'Número e data: **automáticos** (próximo número da série no canal e data do relógio do RP, conferidos na hora de publicar). Use **Nº e data** para escolher à mão.', ...(repetido ? [`⚠️ Já existe um ato nº ${numero} publicado em <#${canal}>.`] : []), ...rasc.avisos.map(a => '⚠️ ' + a)].join('\n').slice(0, 1900);
+  const div = divulgacao({ tipo: rasc.tipo, numero, data, ementa: rasc.ato.ementa, assinante: rasc.assinante });
+  const texto = [`📄 **Prévia — ${titulo}**`, '', div, '', `Confira o PDF abaixo. Ao **Publicar**, o texto acima e o PDF saem em <#${canal}>, assinados por **${rasc.assinante.nome}**.`, manual ? `Número e data: **definidos por você** (${numeroEDataTxt(rasc.manual)}); o que faltou é automático. Use **Nº e data** para mudar.` : 'Número e data: **automáticos** (próximo número da série no canal e data do relógio do RP, conferidos na hora de publicar). Use **Nº e data** para escolher à mão.', ...(repetido ? [`⚠️ Já existe um ato nº ${numero} publicado em <#${canal}>.`] : []), ...rasc.avisos.map(a => '⚠️ ' + a)].join('\n').slice(0, 1900);
   const arquivos = [{ nome: 'previa_' + nomeArquivo(rasc.tipo, numero, data), bytes: pdf, tipo: 'application/pdf' }, { nome: 'rascunho.json', bytes: enc.encode(JSON.stringify(rasc)), tipo: 'application/json' }];
   if (png) arquivos.push({ nome: 'assinatura.png', bytes: png, tipo: 'image/png' });
   const r = await comArquivos(f, 'PATCH', interno(i), { content: texto, components: BOTOES }, arquivos);
@@ -139,10 +140,14 @@ async function publica(f, env, api, i) {
   const rasc = await lerRascunho(f, i), png = rasc.assinante && rasc.assinante.imagem ? await lerAssinatura(f, i) : null, canal = env.ATOS_CANAL_ID || i.channel_id;
   const { numero, data } = await numeroEData(env, api, canal, rasc.manual || {}, rasc.tipo);
   const ato = montaDoRascunho(env, rasc, numero, data, png), pdf = await geraPdf(ato), titulo = tituloAto(rasc.tipo, numero, data);
-  const msg = { content: `**${titulo}**\n*${rasc.ato.ementa}*`, allowed_mentions: { parse: [] } };
-  const r = await comArquivos(f, 'POST', `${API}/channels/${canal}/messages`, msg, [{ nome: nomeArquivo(rasc.tipo, numero, data), bytes: pdf, tipo: 'application/pdf' }], { Authorization: 'Bot ' + env.DISCORD_BOT_TOKEN });
+  const div = divulgacao({ tipo: rasc.tipo, numero, data, ementa: rasc.ato.ementa, assinante: rasc.assinante }).slice(0, 1990);
+  const msg = { content: div, allowed_mentions: { parse: [] } }, arq = { nome: nomeArquivo(rasc.tipo, numero, data), bytes: pdf, tipo: 'application/pdf' };
+  const r = await comArquivos(f, 'POST', `${API}/channels/${canal}/messages`, msg, [arq], { Authorization: 'Bot ' + env.DISCORD_BOT_TOKEN });
   if (!r.ok) throw new Error(r.status === 403 || r.status === 404 ? `O bot não consegue enviar em <#${canal}> (${r.status}). Dê a ele "Ver canal", "Enviar mensagens" e "Anexar arquivos" nesse canal.` : 'O Discord recusou a publicação: ' + r.status + ' ' + r.texto);
-  await patchJson(f, i, { content: `✅ **${titulo}** publicado em <#${canal}>.`, components: [], attachments: [] });
+  // Para o autor: o texto pronto para copiar (com os emojis) e o PDF, para repostar onde precisar
+  const copia = `✅ **${titulo}** publicado em <#${canal}>.\nTexto para copiar:\n\`\`\`\n${div.replace(/```/g, "'''")}\n\`\`\``.slice(0, 1990);
+  const x = await comArquivos(f, 'PATCH', interno(i), { content: copia, components: [] }, [arq]);
+  if (!x.ok) await patchJson(f, i, { content: `✅ **${titulo}** publicado em <#${canal}>.`, components: [], attachments: [] });
 }
 
 // Recebe a assinatura anexada ao comando: confere, e devolve a mensagem "Continuar" (com assinatura.png junto)

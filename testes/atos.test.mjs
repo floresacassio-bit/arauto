@@ -135,7 +135,7 @@ test('formulário enviado → prévia em PDF (número 26, data congelada 20/12/2
   const d = discord(); const r = await roda(formEnviado({ ementa: '', fundamento: '', corpo: entrada.corpo, assinam: '' }), d);
   assert.equal(r.type, 5); assert.equal(r.data.flags, 64);
   const e = d.st.editado; assert.match(e.content, /DECRETO N° 26, DE 20 DE DEZEMBRO DE 2006\./); assert.match(e.content, /<#CATOS>/); assert.deepEqual(e.components[0].components.map(c => c.custom_id), ['ato:pub', 'ato:edit', 'ato:nd', 'ato:can']);
-  assert.deepEqual(Object.keys(e.arq), ['previa_decreto_n2620122006.pdf', 'rascunho.json']); assert.match(e.content, /assinado por \*\*JOSÉ SARNEY DE ARAÚJO COSTA\*\*/);
+  assert.deepEqual(Object.keys(e.arq), ['previa_decreto_n2620122006.pdf', 'rascunho.json']); assert.match(e.content, /assinados por \*\*JOSÉ SARNEY DE ARAÚJO COSTA\*\*/); assert.match(e.content, /<:presidente_bandeira:\d+> \*\*\| PRESIDÊNCIA DA REPÚBLICA\*\*/);
   const rasc = JSON.parse(e.arq['rascunho.json']); assert.equal(rasc.usouIA, true); assert.equal(rasc.ato.artigos.length, 3);
   assert.equal((await PDFDocument.load(e.arq['previa_decreto_n2620122006.pdf'])).getPageCount(), 2);
 });
@@ -153,8 +153,8 @@ test('Publicar: lê o rascunho da prévia, posta o PDF no canal e confirma só p
   const msg = { attachments: [{ filename: 'rascunho.json', url: 'https://cdn.test/rascunho.json' }] };
   const r = await roda({ ...base, type: 3, data: { custom_id: 'ato:pub' }, message: msg }, d);
   assert.equal(r.type, 7); assert.match(r.data.content, /Publicando/);
-  assert.equal(d.st.enviado.p, '/channels/CATOS/messages'); assert.match(d.st.enviado.content, /^\*\*DECRETO N° 26, DE 20 DE DEZEMBRO DE 2006\.\*\*\n\*Nomeia Fulano\.\*$/); assert.deepEqual(d.st.enviado.allowed_mentions, { parse: [] });
-  assert.deepEqual(Object.keys(d.st.enviado.arq), ['decreto_n2620122006.pdf']); assert.match(d.st.editado.content, /✅.*publicado em <#CATOS>/);
+  assert.equal(d.st.enviado.p, '/channels/CATOS/messages'); assert.match(d.st.enviado.content, /^<:Brasao_brasil:\d+> \*\*\| REPÚBLICA FEDERAL DO BRASIL\*\*\n<:presidente_bandeira:\d+> \*\*\| PRESIDÊNCIA DA REPÚBLICA\*\*\n<:constituicao:\d+> \*\*\| DECRETO N° 26, DE 20 DE DEZEMBRO DE 2006\*\*\n\n\*Nomeia Fulano\.\*\n\n\(EM ANEXO\)\n\n\*Brasília, 20 de dezembro de 2006\.\*\n\n🖊️ \*Assinado\*\n\*\*JOSÉ SARNEY DE ARAÚJO COSTA\*\*\nPresidente da República$/); assert.deepEqual(d.st.enviado.allowed_mentions, { parse: [] });
+  assert.deepEqual(Object.keys(d.st.enviado.arq), ['decreto_n2620122006.pdf']); assert.match(d.st.editado.content, /✅.*publicado em <#CATOS>\.\nTexto para copiar:\n```\n<:Brasao_brasil/); assert.deepEqual(Object.keys(d.st.editado.arq), ['decreto_n2620122006.pdf']);
 });
 test('Publicar sem permissão no canal: mensagem explica o que falta', async () => {
   const d = discord({ envio: 403 }); await roda(formEnviado({ ementa: 'Nomeia Fulano', fundamento: '', corpo: 'Fica nomeado Fulano.', assinam: '' }), d, { ...env, AI: undefined });
@@ -188,7 +188,7 @@ test('formulário com Nº e data: a prévia e a publicação usam o que foi digi
   assert.ok(Object.keys(d.st.editado.arq).includes('previa_decreto_n2705032006.pdf'));
   d.st.arquivos['rascunho.json'] = d.st.editado.arq['rascunho.json'];
   await roda({ ...base, type: 3, data: { custom_id: 'ato:pub' }, message: { attachments: [{ filename: 'rascunho.json', url: 'https://cdn.test/rascunho.json' }] } }, d, { ...env, AI: undefined });
-  assert.deepEqual(Object.keys(d.st.enviado.arq), ['decreto_n2705032006.pdf']); assert.match(d.st.enviado.content, /^\*\*DECRETO N° 27, DE 5 DE MARÇO DE 2006\./);
+  assert.deepEqual(Object.keys(d.st.enviado.arq), ['decreto_n2705032006.pdf']); assert.match(d.st.enviado.content, /\| DECRETO N° 27, DE 5 DE MARÇO DE 2006\*\*/);
 });
 test('campo Nº e data inválido: recusa na hora, sem apagar nada', async () => {
   const d = discord(); const r = await roda(formEnviado({ ementa: 'X', fundamento: '', corpo: 'Fica X.', assinam: '', numdata: '31/02/2006' }), d);
@@ -290,7 +290,7 @@ test('portaria de um ministro: precisa do cargo; com ele, preâmbulo no feminino
   assert.match(d.st.editado.content, /❌.*cargo de quem assina/);
   const d2 = discord({ canalMsgs: [{ content: '**DECRETO N° 30**' }] });
   await roda(formEnviado({ ementa: 'Designa servidor', fundamento: '', corpo: 'Fica designado Fulano.', assinam: 'Ana Lima - Ministra da Justiça' }, { tipo: 'portaria' }), d2, { ...env, AI: undefined }, doMin);
-  assert.match(d2.st.editado.content, /PORTARIA N° 31, DE 20 DE DEZEMBRO DE 2006\./); assert.match(d2.st.editado.content, /assinado por \*\*ANA LIMA\*\*/); assert.match(d2.st.editado.content, /Sem imagem de assinatura/);
+  assert.match(d2.st.editado.content, /PORTARIA N° 31, DE 20 DE DEZEMBRO DE 2006\./); assert.match(d2.st.editado.content, /assinados por \*\*ANA LIMA\*\*/); assert.match(d2.st.editado.content, /Sem imagem de assinatura/);
   const rasc = JSON.parse(d2.st.editado.arq['rascunho.json']); assert.equal(rasc.tipo, 'portaria'); assert.deepEqual(rasc.assinante, { nome: 'ANA LIMA', cargo: 'Ministra da Justiça', padrao: false, imagem: false }); assert.match(rasc.ato.fundamento, /resolve:$/);
   assert.deepEqual(Object.keys(d2.st.editado.arq), ['previa_portaria_n3120122006.pdf', 'rascunho.json']);
 });
@@ -360,4 +360,18 @@ test('Executivo (cargo configurado) usa /ato; quem não é do Executivo não', a
 test('página /assinatura é servida pelo bot', async () => {
   const r = await worker.fetch(new Request('https://x/assinatura'), {}, { waitUntil() {} }); assert.equal(r.status, 200); assert.match(r.headers.get('content-type'), /text\/html/);
   const h = await r.text(); assert.match(h, /Assinatura para o bot/); assert.match(h, /ALRP-tinta/);
+});
+
+test('divulgação no Discord: cabeçalho e numeração de cada órgão (Presidência, PCM, ministério)', async () => {
+  const { orgaoDe, divulgacao, numerosDe } = await import('../src/atos/modelo.js');
+  assert.equal(orgaoDe('Presidente da República').tipo, 'presidencia');
+  assert.equal(orgaoDe('Presidente do Conselho de Ministros').nome, 'PRESIDÊNCIA DO CONSELHO DE MINISTROS');
+  assert.equal(orgaoDe('Ministro dos Recursos Naturais').nome, 'MINISTÉRIO DOS RECURSOS NATURAIS');
+  assert.equal(orgaoDe('Ministra de Estado da Educação e Cultura').nome, 'MINISTÉRIO DA EDUCAÇÃO E CULTURA');
+  const pcm = divulgacao({ tipo: 'decreto', numero: 18, data: { dia: 2, mes: 8, ano: 2005 }, ementa: 'Regulamenta a Lei nº 005.', assinante: { nome: 'Luiz Inácio Lula da Silva', cargo: 'Presidente do Conselho de Ministros' } });
+  assert.match(pcm, /^<:Brasao_brasil:\d+> \*\*\| REPÚBLICA FEDERAL DO BRASIL\*\*\n<:premie:1553844957700423853> \*\*\| PRESIDÊNCIA DO CONSELHO DE MINISTROS\*\*\n<:constituicao:\d+> \*\*\| DECRETO 018\/2005\*\*\n\n\*Regulamenta a Lei nº 005\.\*/);
+  assert.match(pcm, /\*\*LUIZ INÁCIO LULA DA SILVA\*\*\nPresidente do Conselho de Ministros$/);
+  const port = divulgacao({ tipo: 'portaria', numero: 19, data: { dia: 3, mes: 8, ano: 2005 }, ementa: 'Determina o início das obras.', assinante: { nome: 'EDISON LOBÃO FILHO', cargo: 'Ministro dos Recursos Naturais' } });
+  assert.match(port, /\n🏛️ \*\*\| MINISTÉRIO DOS RECURSOS NATURAIS\*\*\n<:constituicao:\d+> \*\*\| PORTARIA 019\/2005\*\*\n/);
+  assert.deepEqual([...numerosDe([{ content: port }], 'portaria')], [19]);   // a numeração continua lendo o canal
 });
