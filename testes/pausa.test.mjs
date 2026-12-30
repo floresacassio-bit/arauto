@@ -30,11 +30,18 @@ test('retomada: depois anda no ritmo normal (30 min reais = 1 passo da regra)', 
   assert.equal(nomeDoCanal(t('2027-01-03T14:00:00'), env), nomeDoCanal(t('2026-12-10T03:00:00')));
   assert.equal(nomeDoCanal(t('2027-01-04T08:00:00'), env), nomeDoCanal(t('2026-12-10T21:00:00')));
 });
-test('retomada com o recesso 20/12–02/01 dentro da pausa: não desconta duas vezes', () => {
-  // retomada em 03/01 às 00:00: o tempo parado fora do recesso é 09/12 21:00 → 20/12 00:00 (10d3h); o recesso já não contava
-  const env = { PAUSED: 'false', FROZEN_AT: PAUSA.FROZEN_AT, RESUMED_AT: '2027-01-03T00:00:00-03:00' };
-  assert.equal(nomeDoCanal(t('2027-01-03T00:00:00'), env), '⏳・20/12/2006');
-  assert.equal(nomeDoCanal(t('2027-01-03T00:30:00'), env), nomeDoCanal(t('2026-12-09T21:30:00')));
+test('retomada real (30/12/2026 às 21:00): o recesso 20–29/12 dentro da pausa não desconta duas vezes', () => {
+  const env = { PAUSED: 'false', FROZEN_AT: PAUSA.FROZEN_AT, RESUMED_AT: '2026-12-30T21:00:00-03:00' };
+  assert.equal(nomeDoCanal(t('2026-12-30T20:59:00'), env), base);            // até 21:00 continua congelado
+  assert.equal(nomeDoCanal(t('2026-12-30T21:00:00'), env), '⏳・20/12/2006');
+  // janeiro repete dezembro deslocado 21 dias, linha por linha
+  for (const [q, d] of [['2026-12-30T21:30:00', '2026-12-09T21:30:00'], ['2026-12-30T23:30:00', '2026-12-09T23:30:00'], ['2026-12-31T00:00:00', '2026-12-10T00:00:00'],
+    ['2027-01-01T13:00:00', '2026-12-11T13:00:00'], ['2027-01-04T10:00:00', '2026-12-14T10:00:00'], ['2027-01-08T20:00:00', '2026-12-18T20:00:00'], ['2027-01-09T23:30:00', '2026-12-19T23:30:00']])
+    assert.equal(nomeDoCanal(t(q), env), nomeDoCanal(t(d)), q);
+  assert.equal(fmtRP(dataRP(t('2026-12-30T23:30:00'), lerPausa(env))), '30/12/2006');
+  assert.equal(fmtRP(dataRP(t('2026-12-31T00:00:00'), lerPausa(env))), '01/01/2007');
+  assert.equal(nomeDoCanalAno(t('2026-12-31T00:00:00'), env), '🪪・registro-2007');
+  assert.equal(fmtRP(dataRP(t('2027-01-10T00:00:00'), lerPausa(env))), '01/01/2010');
 });
 test('retomada marcada para o futuro: fica congelado até lá', () => {
   const env = { PAUSED: 'false', FROZEN_AT: PAUSA.FROZEN_AT, RESUMED_AT: '2027-03-01T12:00:00-03:00' };

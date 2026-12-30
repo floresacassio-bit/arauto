@@ -18,7 +18,7 @@ export const PAUSAS = [
 // Recessos (fim de ano): também não contam dia de jogo; a data de RP fica congelada
 // no último instante do dia anterior ao recesso. [primeiro dia, último dia], datas REAIS.
 export const RECESSOS = [
-  ['2026-12-20', '2027-01-02'],
+  ['2026-12-20', '2026-12-29'],   // encurtado: o RP voltou em 30/12/2026 às 21:00 (RESUMED_AT em wrangler.jsonc)
 ];
 
 // Dias reais que cada ano de RP ocupa, quando foge do padrão.
