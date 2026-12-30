@@ -16,6 +16,7 @@ const enc = new TextEncoder();
 const botoes = (...b) => [{ type: 1, components: b }];
 const B = { pub: { type: 2, style: 3, label: 'Publicar', custom_id: 'ato:pub' }, edit: { type: 2, style: 2, label: 'Editar', custom_id: 'ato:edit' }, nd: { type: 2, style: 1, label: 'Nº e data', custom_id: 'ato:nd' }, can: { type: 2, style: 4, label: 'Cancelar', custom_id: 'ato:can' } };
 const BOTOES = botoes(B.pub, B.edit, B.nd, B.can);
+const BOTOES_PRIVADO = botoes({ ...B.pub, label: 'Finalizar' }, B.edit, B.nd, B.can);
 
 const semAcento = t => String(t).normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 const norm = t => semAcento(t).replace(/\s+/g, ' ').trim().toUpperCase();
@@ -34,9 +35,9 @@ const apelidoDe = i => (i.member && (i.member.nick || (i.member.user && (i.membe
 // ---- Formulário ----
 const campo = (id, label, estilo, { max, valor, req, ph } = {}) => ({ type: 1, components: [{ type: 4, custom_id: id, label, style: estilo, max_length: max, required: !!req, value: valor ? String(valor).slice(0, max) : undefined, placeholder: ph }] });
 const RODAPE = { decreto: 'Este Decreto', portaria: 'Esta Portaria', instrucao: 'Esta Instrução Normativa' };
-export function formulario(tipo, ia, v = {}) {
+export function formulario(tipo, ia, v = {}, publico = false) {
   const T = TIPOS[tipo], art = T.estilo === 'artigos';
-  return { type: 9, data: { custom_id: `ato:form:${tipo}:${ia ? 1 : 0}`, title: `Novo ato: ${T.nome}`.slice(0, 45), components: [
+  return { type: 9, data: { custom_id: `ato:form:${tipo}:${ia ? 1 : 0}:${publico ? 1 : 0}`, title: `Novo ato: ${T.nome}`.slice(0, 45), components: [
     campo('ementa', art ? 'Ementa (vazio = a IA sugere)' : 'Assunto (vazio = a IA sugere)', 1, { max: 400, valor: v.ementa, ph: art ? 'Ex.: Nomeia Fulano para o cargo de...' : 'Ex.: Encaminha projeto de lei ao Congresso' }),
     campo('fundamento', art ? 'Fundamento legal (opcional)' : 'Saudação / abertura (opcional)', 2, { max: 800, valor: v.fundamento, ph: art ? `Continua "O/A <CARGO>,": no uso da atribuição que lhe confere o art. 93, ${T.verbo}:` : 'Ex.: Senhores Membros da Assembleia Nacional,' }),
     campo('corpo', art ? `Texto d${tipo === 'decreto' ? 'o decreto' : 'a ' + T.nome.toLowerCase()} (artigos)` : 'Texto (um parágrafo por linha)', 2, { max: 4000, valor: v.corpo, req: true, ph: art ? 'Pode escrever solto ou já em Art. 1º, Art. 2º...' : 'Cada linha vira um parágrafo' }),
@@ -127,10 +128,10 @@ async function mostraPrevia(f, env, api, i, rasc, png) {
   const ato = montaDoRascunho(env, rasc, numero, data, png);
   const pdf = await geraPdf(ato), titulo = tituloAto(rasc.tipo, numero, data), manual = rasc.manual && (rasc.manual.numero || rasc.manual.data);
   const div = divulgacao({ tipo: rasc.tipo, numero, data, ementa: rasc.ato.ementa, assinante: rasc.assinante });
-  const texto = [`📄 **Prévia — ${titulo}**`, '', div, '', `Confira o PDF abaixo. Ao **Publicar**, o texto acima e o PDF saem em <#${canal}>, assinados por **${rasc.assinante.nome}**.`, manual ? `Número e data: **definidos por você** (${numeroEDataTxt(rasc.manual)}); o que faltou é automático. Use **Nº e data** para mudar.` : 'Número e data: **automáticos** (próximo número da série no canal e data do relógio do RP, conferidos na hora de publicar). Use **Nº e data** para escolher à mão.', ...(repetido ? [`⚠️ Já existe um ato nº ${numero} publicado em <#${canal}>.`] : []), ...rasc.avisos.map(a => '⚠️ ' + a)].join('\n').slice(0, 1900);
+  const texto = [`📄 **Prévia — ${titulo}**`, '', div, '', rasc.publico ? `Confira o PDF abaixo. Ao **Publicar**, o texto acima e o PDF saem em <#${canal}> para todos, assinados por **${rasc.assinante.nome}**.` : `Confira o PDF abaixo. Ao **Finalizar**, você recebe o texto pronto para copiar e o PDF final, só para você (nada sai no canal). Assinado por **${rasc.assinante.nome}**.`, manual ? `Número e data: **definidos por você** (${numeroEDataTxt(rasc.manual)}); o que faltou é automático. Use **Nº e data** para mudar.` : 'Número e data: **automáticos** (próximo número da série no canal e data do relógio do RP, conferidos na hora de publicar). Use **Nº e data** para escolher à mão.', ...(repetido ? [`⚠️ Já existe um ato nº ${numero} publicado em <#${canal}>.`] : []), ...rasc.avisos.map(a => '⚠️ ' + a)].join('\n').slice(0, 1900);
   const arquivos = [{ nome: 'previa_' + nomeArquivo(rasc.tipo, numero, data), bytes: pdf, tipo: 'application/pdf' }, { nome: 'rascunho.json', bytes: enc.encode(JSON.stringify(rasc)), tipo: 'application/json' }];
   if (png) arquivos.push({ nome: 'assinatura.png', bytes: png, tipo: 'image/png' });
-  const r = await comArquivos(f, 'PATCH', interno(i), { content: texto, components: BOTOES }, arquivos);
+  const r = await comArquivos(f, 'PATCH', interno(i), { content: texto, components: rasc.publico ? BOTOES : BOTOES_PRIVADO }, arquivos);
   if (!r.ok) throw new Error('O Discord recusou a prévia: ' + r.status + ' ' + r.texto);
 }
 
@@ -142,20 +143,26 @@ async function publica(f, env, api, i) {
   const ato = montaDoRascunho(env, rasc, numero, data, png), pdf = await geraPdf(ato), titulo = tituloAto(rasc.tipo, numero, data);
   const div = divulgacao({ tipo: rasc.tipo, numero, data, ementa: rasc.ato.ementa, assinante: rasc.assinante }).slice(0, 1990);
   const msg = { content: div, allowed_mentions: { parse: [] } }, arq = { nome: nomeArquivo(rasc.tipo, numero, data), bytes: pdf, tipo: 'application/pdf' };
+  const bloco = '```\n' + div.replace(/```/g, "'''") + '\n```';
+  if (!rasc.publico) {   // padrão: nada vai para o canal; o autor recebe o texto e o PDF para postar ele mesmo
+    const x = await comArquivos(f, 'PATCH', interno(i), { content: `✅ **${titulo}** pronto (só você vê). Texto para copiar:\n${bloco}\nPoste o texto e o PDF onde quiser; para o número seguinte sair certo, o PDF precisa ir para <#${canal}>.`.slice(0, 1990), components: [] }, [arq]);
+    if (!x.ok) throw new Error('O Discord recusou a mensagem final: ' + x.status + ' ' + x.texto);
+    return;
+  }
   const r = await comArquivos(f, 'POST', `${API}/channels/${canal}/messages`, msg, [arq], { Authorization: 'Bot ' + env.DISCORD_BOT_TOKEN });
   if (!r.ok) throw new Error(r.status === 403 || r.status === 404 ? `O bot não consegue enviar em <#${canal}> (${r.status}). Dê a ele "Ver canal", "Enviar mensagens" e "Anexar arquivos" nesse canal.` : 'O Discord recusou a publicação: ' + r.status + ' ' + r.texto);
   // Para o autor: o texto pronto para copiar (com os emojis) e o PDF, para repostar onde precisar
-  const copia = `✅ **${titulo}** publicado em <#${canal}>.\nTexto para copiar:\n\`\`\`\n${div.replace(/```/g, "'''")}\n\`\`\``.slice(0, 1990);
+  const copia = `✅ **${titulo}** publicado em <#${canal}>.\nTexto para copiar:\n${bloco}`.slice(0, 1990);
   const x = await comArquivos(f, 'PATCH', interno(i), { content: copia, components: [] }, [arq]);
   if (!x.ok) await patchJson(f, i, { content: `✅ **${titulo}** publicado em <#${canal}>.`, components: [], attachments: [] });
 }
 
 // Recebe a assinatura anexada ao comando: confere, e devolve a mensagem "Continuar" (com assinatura.png junto)
-async function recebeAssinatura(f, i, tipo, ia, anexoDiscord, origem) {
+async function recebeAssinatura(f, i, tipo, ia, anexoDiscord, origem, pub = false) {
   const r = await f(anexoDiscord.url); if (!r.ok) throw new Error('Não consegui baixar a imagem enviada (' + r.status + '). Tente anexar de novo.');
   const bytes = new Uint8Array(await r.arrayBuffer()), ass = validaAssinaturaPronta(bytes, origem);
   const texto = `✅ Assinatura recebida (${ass.w}×${ass.h}; tinta rgb(${ass.tinta.join(', ')})). Clique em **Continuar** para preencher o(a) **${TIPOS[tipo].nome}**.`;
-  const cont = { type: 2, style: 3, label: 'Continuar', custom_id: `ato:cont:${tipo}:${ia ? 1 : 0}` };
+  const cont = { type: 2, style: 3, label: 'Continuar', custom_id: `ato:cont:${tipo}:${ia ? 1 : 0}:${pub ? 1 : 0}` };
   const x = await comArquivos(f, 'PATCH', interno(i), { content: texto, components: botoes(cont, B.can) }, [{ nome: 'assinatura.png', bytes, tipo: 'image/png' }]);
   if (!x.ok) throw new Error('O Discord recusou a mensagem: ' + x.status + ' ' + x.texto);
 }
@@ -165,18 +172,18 @@ export async function trataAto(i, env, ctx, f, api, origem = '') {
   if (!podeAto(i.member, env)) return so_voce('Você não tem permissão para emitir atos. Isso é dos membros do Executivo (ou da administração).');
   const cid = String((i.data && i.data.custom_id) || ''), segue = fn => { ctx.waitUntil(fn().catch(async e => { console.error('arauto', e && e.message); await erroEfemero(f, i, (e && e.message) || 'Erro inesperado. Tente de novo.'); })); };
   if (i.type === 2) {   // /ato tipo [ia] [assinatura]
-    const op = n => (i.data.options || []).find(o => o.name === n), tipo = op('tipo') && op('tipo').value, ia = op('ia') ? !!op('ia').value : true;
+    const op = n => (i.data.options || []).find(o => o.name === n), tipo = op('tipo') && op('tipo').value, ia = op('ia') ? !!op('ia').value : true, pub = op('publico') ? !!op('publico').value : false;
     if (!tipoValido(tipo)) return so_voce('Escolha o tipo do ato: ' + Object.values(TIPOS).map(t => t.nome).join(', ') + '.');
     const idAnexo = op('assinatura') && op('assinatura').value, a = idAnexo && i.data.resolved && i.data.resolved.attachments && i.data.resolved.attachments[idAnexo];
-    if (!idAnexo) return json(formulario(tipo, ia));
+    if (!idAnexo) return json(formulario(tipo, ia, {}, pub));
     if (!a) return so_voce('Não consegui ler o arquivo da assinatura. Anexe de novo.');
     if (a.size > MAX_BYTES) return so_voce(`Esse arquivo é grande demais para ser a "assinatura pronta". Abra ${origem}/assinatura, solte a imagem lá, baixe a assinatura pronta e anexe esse arquivo.`);
-    segue(() => recebeAssinatura(f, i, tipo, ia, a, origem));
+    segue(() => recebeAssinatura(f, i, tipo, ia, a, origem, pub));
     return json({ type: 5, data: { flags: 64 } });
   }
-  if (i.type === 3 && cid.startsWith('ato:cont:')) { const [, , tipo, ia] = cid.split(':'); return tipoValido(tipo) ? json(formulario(tipo, ia === '1')) : so_voce('Tipo de ato desconhecido.'); }
+  if (i.type === 3 && cid.startsWith('ato:cont:')) { const [, , tipo, ia, pub] = cid.split(':'); return tipoValido(tipo) ? json(formulario(tipo, ia === '1', {}, pub === '1')) : so_voce('Tipo de ato desconhecido.'); }
   if (i.type === 5 && cid.startsWith('ato:form:')) {   // formulário enviado (novo ou editado)
-    const [, , tipo, ia] = cid.split(':');
+    const [, , tipo, ia, pub] = cid.split(':');
     if (!tipoValido(tipo)) return so_voce('Tipo de ato desconhecido. Use /ato de novo.');
     const entrada = { ementa: valorDe(i, 'ementa'), fundamento: valorDe(i, 'fundamento'), corpo: valorDe(i, 'corpo'), assinam: valorDe(i, 'assinam'), numdata: valorDe(i, 'numdata') };
     if (!limpa(entrada.corpo)) return so_voce('O texto do ato não pode ficar vazio.');
@@ -185,12 +192,13 @@ export async function trataAto(i, env, ctx, f, api, origem = '') {
       const png = anexo(i, 'assinatura.png') ? await lerAssinatura(f, i) : null;
       if (png) validaAssinaturaPronta(png, origem);
       const rasc = await montaRascunho(env, entrada, ia === '1', { tipo, membro: i.member, apelido: apelidoDe(i), imagem: !!png });
+      rasc.publico = pub === '1';
       await mostraPrevia(f, env, api, i, rasc, png);
     });
     return json({ type: i.message ? 6 : 5, data: i.message ? undefined : { flags: 64 } });
   }
   if (i.type === 3 && cid === 'ato:can') return json({ type: 7, data: { content: 'Cancelado. Nada foi publicado.', components: [], attachments: [] } });
-  if (i.type === 3 && cid === 'ato:pub') { segue(() => publica(f, env, api, i)); return json({ type: 7, data: { content: '⏳ Publicando...', components: [], attachments: [] } }); }
+  if (i.type === 3 && cid === 'ato:pub') { segue(() => publica(f, env, api, i)); return json({ type: 7, data: { content: '⏳ Gerando o ato final...', components: [], attachments: [] } }); }
   if (i.type === 3 && cid === 'ato:nd') {   // botão "Nº e data": janelinha só com esses dois campos
     try {
       const rasc = await lerRascunho(f, i), m = rasc.manual || {};
@@ -208,7 +216,7 @@ export async function trataAto(i, env, ctx, f, api, origem = '') {
     return json({ type: 6 });
   }
   if (i.type === 3 && cid === 'ato:edit') {
-    try { const rasc = await lerRascunho(f, i); return json(formulario(rasc.tipo || 'decreto', rasc.ia, rasc.entrada)); } catch (e) { return so_voce('❌ ' + e.message); }
+    try { const rasc = await lerRascunho(f, i); return json(formulario(rasc.tipo || 'decreto', rasc.ia, rasc.entrada, !!rasc.publico)); } catch (e) { return so_voce('❌ ' + e.message); }
   }
   return so_voce('Comando não reconhecido.');
 }

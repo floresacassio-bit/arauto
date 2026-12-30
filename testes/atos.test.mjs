@@ -109,11 +109,11 @@ function discord({ canalMsgs = [], envio = 200 } = {}) {
 const roda = async (obj0, d, e = env, sobre = null) => { const obj = sobre ? { ...obj0, member: sobre.member } : obj0; const pend = []; const r = await trataInteracao(await assinado(obj), e, { waitUntil: p => pend.push(p) }, d.f); const corpo = await r.json(); await Promise.all(pend); return corpo; };
 const base = { application_id: 'BOT', token: 'T', guild_id: 'G', channel_id: 'C1', member: { roles: ['PRES'], nick: 'Pres', user: { id: 'M1', username: 'p' } } };
 const comp = o => Object.entries(o).map(([k, v]) => ({ type: 1, components: [{ type: 4, custom_id: k, value: v }] }));
-const formEnviado = (campos, extra = {}) => ({ ...base, type: 5, data: { custom_id: 'ato:form:' + (extra.tipo || 'decreto') + ':1', components: comp(campos) }, ...extra });
+const formEnviado = (campos, extra = {}) => ({ ...base, type: 5, data: { custom_id: 'ato:form:' + (extra.tipo || 'decreto') + ':1:' + (extra.privado ? 0 : 1), components: comp(campos) }, ...extra });
 
 test('o comando /ato está registrado e o antigo /decreto não existe mais (obrigatórias antes das opcionais)', () => {
   const a = COMANDOS.find(x => x.name === 'ato'); assert.equal(COMANDOS.find(x => x.name === 'decreto'), undefined);
-  assert.deepEqual(a.options.map(o => o.name), ['tipo', 'ia', 'assinatura']); assert.equal(a.options[0].required, true); assert.deepEqual(a.options[0].choices.map(c => c.value), ['decreto', 'portaria', 'mensagem', 'oficio', 'instrucao']); assert.equal(a.options[2].type, 11);
+  assert.deepEqual(a.options.map(o => o.name), ['tipo', 'ia', 'assinatura', 'publico']); assert.equal(a.options[3].type, 5); assert.equal(a.options[0].required, true); assert.deepEqual(a.options[0].choices.map(c => c.value), ['decreto', 'portaria', 'mensagem', 'oficio', 'instrucao']); assert.equal(a.options[2].type, 11);
   assert.ok(a.description.length <= 100);
 });
 test('permissão: Presidente e administração podem; os outros não', () => {
@@ -127,9 +127,9 @@ test('formulário respeita os limites do Discord (rótulo 45, placeholder 100, t
 test('/ato abre o formulário; quem não pode recebe recusa só para ele', async () => {
   const T = { name: 'tipo', type: 3, value: 'decreto' };
   const d = discord(); let r = await roda({ ...base, type: 2, data: { type: 1, name: 'ato', options: [T] } }, d);
-  assert.equal(r.type, 9); assert.equal(r.data.custom_id, 'ato:form:decreto:1'); assert.equal(r.data.components.length, 5);
+  assert.equal(r.type, 9); assert.equal(r.data.custom_id, 'ato:form:decreto:1:0'); assert.equal(r.data.components.length, 5);
   r = await roda({ ...base, member: { roles: ['X'] }, type: 2, data: { type: 1, name: 'ato', options: [T] } }, d); assert.equal(r.type, 4); assert.equal(r.data.flags, 64); assert.match(r.data.content, /não tem permissão/);
-  r = await roda({ ...base, type: 2, data: { type: 1, name: 'ato', options: [T, { name: 'ia', type: 5, value: false }] } }, d); assert.equal(r.data.custom_id, 'ato:form:decreto:0');
+  r = await roda({ ...base, type: 2, data: { type: 1, name: 'ato', options: [T, { name: 'ia', type: 5, value: false }] } }, d); assert.equal(r.data.custom_id, 'ato:form:decreto:0:0');
 });
 test('formulário enviado → prévia em PDF (número 26, data congelada 20/12/2006) com os 3 botões', async () => {
   const d = discord(); const r = await roda(formEnviado({ ementa: '', fundamento: '', corpo: entrada.corpo, assinam: '' }), d);
@@ -152,7 +152,7 @@ test('Publicar: lê o rascunho da prévia, posta o PDF no canal e confirma só p
   d.st.arquivos['rascunho.json'] = d.st.editado.arq['rascunho.json'];
   const msg = { attachments: [{ filename: 'rascunho.json', url: 'https://cdn.test/rascunho.json' }] };
   const r = await roda({ ...base, type: 3, data: { custom_id: 'ato:pub' }, message: msg }, d);
-  assert.equal(r.type, 7); assert.match(r.data.content, /Publicando/);
+  assert.equal(r.type, 7); assert.match(r.data.content, /Gerando o ato final/);
   assert.equal(d.st.enviado.p, '/channels/CATOS/messages'); assert.match(d.st.enviado.content, /^<:Brasao_brasil:\d+> \*\*\| REPÚBLICA FEDERAL DO BRASIL\*\*\n<:presidente_bandeira:\d+> \*\*\| PRESIDÊNCIA DA REPÚBLICA\*\*\n<:constituicao:\d+> \*\*\| DECRETO N° 26, DE 20 DE DEZEMBRO DE 2006\*\*\n\n\*Nomeia Fulano\.\*\n\n\(EM ANEXO\)\n\n\*Brasília, 20 de dezembro de 2006\.\*\n\n🖊️ \*Assinado\*\n\*\*JOSÉ SARNEY DE ARAÚJO COSTA\*\*\nPresidente da República$/); assert.deepEqual(d.st.enviado.allowed_mentions, { parse: [] });
   assert.deepEqual(Object.keys(d.st.enviado.arq), ['decreto_n2620122006.pdf']); assert.match(d.st.editado.content, /✅.*publicado em <#CATOS>\.\nTexto para copiar:\n```\n<:Brasao_brasil/); assert.deepEqual(Object.keys(d.st.editado.arq), ['decreto_n2620122006.pdf']);
 });
@@ -328,16 +328,16 @@ test('PDF cabe no limite de CPU do plano gratuito da Cloudflare (10 ms): mede o 
 const MSGCONT = { attachments: [{ filename: 'assinatura.png', url: 'https://cdn.test/assinatura.png' }] };
 const slash = (extra = {}) => ({ ...base, type: 2, data: { type: 1, name: 'ato', options: [{ name: 'tipo', type: 3, value: 'portaria' }], ...extra } });
 test('/ato sem imagem abre o formulário do tipo escolhido; tipo inexistente é recusado', async () => {
-  const d = discord(); let r = await roda(slash(), d); assert.equal(r.type, 9); assert.equal(r.data.custom_id, 'ato:form:portaria:1'); assert.match(r.data.title, /Portaria/);
+  const d = discord(); let r = await roda(slash(), d); assert.equal(r.type, 9); assert.equal(r.data.custom_id, 'ato:form:portaria:1:0'); assert.match(r.data.title, /Portaria/);
   r = await roda({ ...base, type: 2, data: { type: 1, name: 'ato', options: [{ name: 'tipo', type: 3, value: 'lei' }] } }, d); assert.equal(r.type, 4);
-  r = await roda({ ...doMin, type: 2, data: { type: 1, name: 'ato', options: [{ name: 'tipo', type: 3, value: 'mensagem' }, { name: 'ia', type: 5, value: false }] } }, d); assert.equal(r.data.custom_id, 'ato:form:mensagem:0');
+  r = await roda({ ...doMin, type: 2, data: { type: 1, name: 'ato', options: [{ name: 'tipo', type: 3, value: 'mensagem' }, { name: 'ia', type: 5, value: false }] } }, d); assert.equal(r.data.custom_id, 'ato:form:mensagem:0:0');
   for (const t of Object.keys(TIPOS)) { const f = await roda({ ...base, type: 2, data: { type: 1, name: 'ato', options: [{ name: 'tipo', type: 3, value: t }] } }, d); for (const l of f.data.components) { const c = l.components[0]; assert.ok(c.label.length <= 45, c.label); assert.ok(!c.placeholder || c.placeholder.length <= 100, c.placeholder); } assert.ok(f.data.title.length <= 45); assert.ok(f.data.custom_id.length <= 100); }
 });
 test('/ato com assinatura: confere o arquivo, devolve "Continuar" com a imagem e o formulário usa a imagem na prévia e na publicação', async () => {
   const d = discord(); d.st.arquivos['sig.png'] = Buffer.from(PNG);
   let r = await roda(slash({ options: [{ name: 'tipo', type: 3, value: 'portaria' }, { name: 'assinatura', type: 11, value: 'A1' }], resolved: { attachments: { A1: { url: 'https://cdn.test/sig.png', size: PNG.length, filename: 'sig.png' } } } }), d, env);
-  assert.equal(r.type, 5); assert.equal(r.data.flags, 64); assert.match(d.st.editado.content, /Assinatura recebida/); assert.deepEqual(Object.keys(d.st.editado.arq), ['assinatura.png']); assert.deepEqual(d.st.editado.components[0].components.map(c => c.custom_id), ['ato:cont:portaria:1', 'ato:can']);
-  r = await roda({ ...base, type: 3, data: { custom_id: 'ato:cont:portaria:1' }, message: MSGCONT }, d); assert.equal(r.type, 9); assert.equal(r.data.custom_id, 'ato:form:portaria:1');
+  assert.equal(r.type, 5); assert.equal(r.data.flags, 64); assert.match(d.st.editado.content, /Assinatura recebida/); assert.deepEqual(Object.keys(d.st.editado.arq), ['assinatura.png']); assert.deepEqual(d.st.editado.components[0].components.map(c => c.custom_id), ['ato:cont:portaria:1:0', 'ato:can']);
+  r = await roda({ ...base, type: 3, data: { custom_id: 'ato:cont:portaria:1:1' }, message: MSGCONT }, d); assert.equal(r.type, 9); assert.equal(r.data.custom_id, 'ato:form:portaria:1:1');
   d.st.arquivos['assinatura.png'] = Buffer.from(PNG);
   r = await roda(formEnviado({ ementa: 'Designa servidor', fundamento: '', corpo: 'Fica designado Fulano.', assinam: 'Ana Lima - Ministra da Justiça' }, { tipo: 'portaria', message: MSGCONT }), d, { ...env, AI: undefined });
   assert.equal(r.type, 6); assert.deepEqual(Object.keys(d.st.editado.arq).sort(), ['assinatura.png', 'previa_portaria_n2620122006.pdf', 'rascunho.json']); assert.ok(!/Sem imagem de assinatura/.test(d.st.editado.content));
@@ -374,4 +374,14 @@ test('divulgação no Discord: cabeçalho e numeração de cada órgão (Presid�
   const port = divulgacao({ tipo: 'portaria', numero: 19, data: { dia: 3, mes: 8, ano: 2005 }, ementa: 'Determina o início das obras.', assinante: { nome: 'EDISON LOBÃO FILHO', cargo: 'Ministro dos Recursos Naturais' } });
   assert.match(port, /\n🏛️ \*\*\| MINISTÉRIO DOS RECURSOS NATURAIS\*\*\n<:constituicao:\d+> \*\*\| PORTARIA 019\/2005\*\*\n/);
   assert.deepEqual([...numerosDe([{ content: port }], 'portaria')], [19]);   // a numeração continua lendo o canal
+});
+
+test('padrão privado: "Finalizar" não posta no canal; o autor recebe o texto para copiar e o PDF', async () => {
+  const d = discord(); await roda(formEnviado({ ementa: 'Nomeia Fulano', fundamento: '', corpo: 'Art. 1º Fica nomeado Fulano.', assinam: '' }, { privado: true }), d, { ...env, AI: undefined });
+  assert.equal(d.st.editado.components[0].components[0].label, 'Finalizar'); assert.match(d.st.editado.content, /só para você \(nada sai no canal\)/);
+  d.st.arquivos['rascunho.json'] = d.st.editado.arq['rascunho.json'];
+  await roda({ ...base, type: 3, data: { custom_id: 'ato:pub' }, message: { attachments: [{ filename: 'rascunho.json', url: 'https://cdn.test/rascunho.json' }] } }, d);
+  assert.ok(!d.st.enviado, 'não pode postar no canal');
+  assert.match(d.st.editado.content, /✅ \*\*DECRETO N° 26.*pronto \(só você vê\)\. Texto para copiar:\n```\n<:Brasao_brasil/);
+  assert.deepEqual(Object.keys(d.st.editado.arq), ['decreto_n2620122006.pdf']);
 });
