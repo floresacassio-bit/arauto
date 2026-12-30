@@ -100,6 +100,8 @@ function discord({ canalMsgs = [], envio = 200 } = {}) {
     const u = new URL(url), p = u.pathname.replace('/api/v10', ''), m = op.method || 'GET'; st.chamadas.push([m, p]);
     if (op.body instanceof FormData) { const pj = JSON.parse(op.body.get('payload_json')); const arq = {}; for (const [k, v] of op.body.entries()) if (k.startsWith('files[')) arq[v.name] = Buffer.from(await v.arrayBuffer()); if (m === 'PATCH') st.editado = { ...pj, arq }; else { st.enviado = { ...pj, arq, p }; if (envio !== 200) return new Response('{"message":"Missing Access"}', { status: envio }); } return new Response('{}'); }
     if (m === 'PATCH') { st.editado = JSON.parse(op.body); return new Response('{}'); }
+    if (m === 'POST' && /\/webhooks\/BOT\/T$/.test(p)) { (st.seguintes ||= []).push(JSON.parse(op.body)); return new Response('{}'); }
+    if (m === 'POST' && /\/channels\/CATOS\/messages$/.test(p)) { (st.postados ||= []).push(JSON.parse(op.body)); return new Response('{}'); }
     if (/\/channels\/CATOS\/messages$/.test(p) && m === 'GET') return new Response(JSON.stringify(canalMsgs));
     if (u.host === 'cdn.test') return new Response(st.arquivos[u.pathname.slice(1)] || '', { status: st.arquivos[u.pathname.slice(1)] ? 200 : 404 });
     return new Response('{}', { status: 404 });
@@ -113,7 +115,7 @@ const formEnviado = (campos, extra = {}) => ({ ...base, type: 5, data: { custom_
 
 test('o comando /ato está registrado e o antigo /decreto não existe mais (obrigatórias antes das opcionais)', () => {
   const a = COMANDOS.find(x => x.name === 'ato'); assert.equal(COMANDOS.find(x => x.name === 'decreto'), undefined);
-  assert.deepEqual(a.options.map(o => o.name), ['tipo', 'ia', 'assinatura', 'publico']); assert.equal(a.options[3].type, 5); assert.equal(a.options[0].required, true); assert.deepEqual(a.options[0].choices.map(c => c.value), ['decreto', 'portaria', 'mensagem', 'oficio', 'instrucao']); assert.equal(a.options[2].type, 11);
+  assert.deepEqual(a.options.map(o => o.name), ['tipo', 'ia', 'assinatura', 'publico', 'formato', 'nitro']); assert.equal(a.options[3].type, 5); assert.deepEqual(a.options[4].choices.map(c => c.value), ['p', 'm', 'a']); assert.equal(a.options[0].required, true); assert.deepEqual(a.options[0].choices.map(c => c.value), ['decreto', 'portaria', 'mensagem', 'oficio', 'instrucao']); assert.equal(a.options[2].type, 11);
   assert.ok(a.description.length <= 100);
 });
 test('permissão: Presidente e administração podem; os outros não', () => {
@@ -127,9 +129,9 @@ test('formulário respeita os limites do Discord (rótulo 45, placeholder 100, t
 test('/ato abre o formulário; quem não pode recebe recusa só para ele', async () => {
   const T = { name: 'tipo', type: 3, value: 'decreto' };
   const d = discord(); let r = await roda({ ...base, type: 2, data: { type: 1, name: 'ato', options: [T] } }, d);
-  assert.equal(r.type, 9); assert.equal(r.data.custom_id, 'ato:form:decreto:1:0'); assert.equal(r.data.components.length, 5);
+  assert.equal(r.type, 9); assert.equal(r.data.custom_id, 'ato:form:decreto:1:0:p:0'); assert.equal(r.data.components.length, 5);
   r = await roda({ ...base, member: { roles: ['X'] }, type: 2, data: { type: 1, name: 'ato', options: [T] } }, d); assert.equal(r.type, 4); assert.equal(r.data.flags, 64); assert.match(r.data.content, /não tem permissão/);
-  r = await roda({ ...base, type: 2, data: { type: 1, name: 'ato', options: [T, { name: 'ia', type: 5, value: false }] } }, d); assert.equal(r.data.custom_id, 'ato:form:decreto:0:0');
+  r = await roda({ ...base, type: 2, data: { type: 1, name: 'ato', options: [T, { name: 'ia', type: 5, value: false }] } }, d); assert.equal(r.data.custom_id, 'ato:form:decreto:0:0:p:0');
 });
 test('formulário enviado → prévia em PDF (número 26, data congelada 20/12/2006) com os 3 botões', async () => {
   const d = discord(); const r = await roda(formEnviado({ ementa: '', fundamento: '', corpo: entrada.corpo, assinam: '' }), d);
@@ -328,16 +330,16 @@ test('PDF cabe no limite de CPU do plano gratuito da Cloudflare (10 ms): mede o 
 const MSGCONT = { attachments: [{ filename: 'assinatura.png', url: 'https://cdn.test/assinatura.png' }] };
 const slash = (extra = {}) => ({ ...base, type: 2, data: { type: 1, name: 'ato', options: [{ name: 'tipo', type: 3, value: 'portaria' }], ...extra } });
 test('/ato sem imagem abre o formulário do tipo escolhido; tipo inexistente é recusado', async () => {
-  const d = discord(); let r = await roda(slash(), d); assert.equal(r.type, 9); assert.equal(r.data.custom_id, 'ato:form:portaria:1:0'); assert.match(r.data.title, /Portaria/);
+  const d = discord(); let r = await roda(slash(), d); assert.equal(r.type, 9); assert.equal(r.data.custom_id, 'ato:form:portaria:1:0:p:0'); assert.match(r.data.title, /Portaria/);
   r = await roda({ ...base, type: 2, data: { type: 1, name: 'ato', options: [{ name: 'tipo', type: 3, value: 'lei' }] } }, d); assert.equal(r.type, 4);
-  r = await roda({ ...doMin, type: 2, data: { type: 1, name: 'ato', options: [{ name: 'tipo', type: 3, value: 'mensagem' }, { name: 'ia', type: 5, value: false }] } }, d); assert.equal(r.data.custom_id, 'ato:form:mensagem:0:0');
+  r = await roda({ ...doMin, type: 2, data: { type: 1, name: 'ato', options: [{ name: 'tipo', type: 3, value: 'mensagem' }, { name: 'ia', type: 5, value: false }] } }, d); assert.equal(r.data.custom_id, 'ato:form:mensagem:0:0:p:0');
   for (const t of Object.keys(TIPOS)) { const f = await roda({ ...base, type: 2, data: { type: 1, name: 'ato', options: [{ name: 'tipo', type: 3, value: t }] } }, d); for (const l of f.data.components) { const c = l.components[0]; assert.ok(c.label.length <= 45, c.label); assert.ok(!c.placeholder || c.placeholder.length <= 100, c.placeholder); } assert.ok(f.data.title.length <= 45); assert.ok(f.data.custom_id.length <= 100); }
 });
 test('/ato com assinatura: confere o arquivo, devolve "Continuar" com a imagem e o formulário usa a imagem na prévia e na publicação', async () => {
   const d = discord(); d.st.arquivos['sig.png'] = Buffer.from(PNG);
   let r = await roda(slash({ options: [{ name: 'tipo', type: 3, value: 'portaria' }, { name: 'assinatura', type: 11, value: 'A1' }], resolved: { attachments: { A1: { url: 'https://cdn.test/sig.png', size: PNG.length, filename: 'sig.png' } } } }), d, env);
-  assert.equal(r.type, 5); assert.equal(r.data.flags, 64); assert.match(d.st.editado.content, /Assinatura recebida/); assert.deepEqual(Object.keys(d.st.editado.arq), ['assinatura.png']); assert.deepEqual(d.st.editado.components[0].components.map(c => c.custom_id), ['ato:cont:portaria:1:0', 'ato:can']);
-  r = await roda({ ...base, type: 3, data: { custom_id: 'ato:cont:portaria:1:1' }, message: MSGCONT }, d); assert.equal(r.type, 9); assert.equal(r.data.custom_id, 'ato:form:portaria:1:1');
+  assert.equal(r.type, 5); assert.equal(r.data.flags, 64); assert.match(d.st.editado.content, /Assinatura recebida/); assert.deepEqual(Object.keys(d.st.editado.arq), ['assinatura.png']); assert.deepEqual(d.st.editado.components[0].components.map(c => c.custom_id), ['ato:cont:portaria:1:0:p:0', 'ato:can']);
+  r = await roda({ ...base, type: 3, data: { custom_id: 'ato:cont:portaria:1:1:p:0' }, message: MSGCONT }, d); assert.equal(r.type, 9); assert.equal(r.data.custom_id, 'ato:form:portaria:1:1:p:0');
   d.st.arquivos['assinatura.png'] = Buffer.from(PNG);
   r = await roda(formEnviado({ ementa: 'Designa servidor', fundamento: '', corpo: 'Fica designado Fulano.', assinam: 'Ana Lima - Ministra da Justiça' }, { tipo: 'portaria', message: MSGCONT }), d, { ...env, AI: undefined });
   assert.equal(r.type, 6); assert.deepEqual(Object.keys(d.st.editado.arq).sort(), ['assinatura.png', 'previa_portaria_n2620122006.pdf', 'rascunho.json']); assert.ok(!/Sem imagem de assinatura/.test(d.st.editado.content));
@@ -384,4 +386,65 @@ test('padrão privado: "Finalizar" não posta no canal; o autor recebe o texto p
   assert.ok(!d.st.enviado, 'não pode postar no canal');
   assert.match(d.st.editado.content, /✅ \*\*DECRETO N° 26.*pronto \(só você vê\)\. Texto para copiar:\n```\n<:Brasao_brasil/);
   assert.deepEqual(Object.keys(d.st.editado.arq), ['decreto_n2620122006.pdf']);
+});
+
+
+test('mensagem: modelo do servidor para Presidência (com considerandos e referenda), PCM e ministério', async () => {
+  const { mensagemAto, divide } = await import('../src/atos/modelo.js');
+  const pres = mensagemAto({ tipo: 'decreto', numero: 1, data: { dia: 5, mes: 3, ano: 2002 }, ementa: 'Nomeia Fulano.', fundamento: 'no uso da atribuição que lhe confere o art. 93, inciso IV, da Constituição da República Federal do Brasil, decreta:', considerandos: ['a aprovação da Assembleia Nacional', 'a vaga aberta'], artigos: [{ texto: 'Fica nomeado Fulano.', extras: ['Parágrafo único. A posse será em 30 dias.'] }, { texto: 'Este Decreto entra em vigor na data de sua publicação.', extras: [] }], assinante: { nome: 'José Sarney de Araújo Costa', cargo: 'Presidente da República' }, referendas: [{ nome: 'LUIZ INÁCIO LULA DA SILVA', cargo: 'Presidente do Conselho de Ministros' }] });
+  assert.equal(pres, [
+    '<:Brasao_brasil:1542621330816635042> **| REPÚBLICA FEDERAL DO BRASIL**', '<:presidente_bandeira:1553846106247397376> **| PRESIDÊNCIA DA REPÚBLICA**', '<:constituicao:1553846373307260969> **| DECRETO Nº 001/2002**', '',
+    '*Nomeia Fulano.*', '',
+    '**O PRESIDENTE DA REPÚBLICA**, no uso da atribuição que lhe confere o art. 93, inciso IV, da Constituição da República Federal do Brasil,', '',
+    '**CONSIDERANDO** a aprovação da Assembleia Nacional;', '', '**CONSIDERANDO** a vaga aberta;', '', '**DECRETA:**', '',
+    '**Art. 1º** Fica nomeado Fulano.\nParágrafo único. A posse será em 30 dias.', '', '**Art. 2º** Este Decreto entra em vigor na data de sua publicação.', '',
+    '*Brasília, 5 de março de 2002.*', '', '🖊️ *Assinado*', '**JOSÉ SARNEY DE ARAÚJO COSTA**', 'Presidente da República', '', '🖊️ *Assinado*', '**LUIZ INÁCIO LULA DA SILVA**', 'Presidente do Conselho de Ministros'].join('\n'));
+  const pcm = mensagemAto({ tipo: 'decreto', numero: 18, data: { dia: 2, mes: 8, ano: 2005 }, ementa: 'Regulamenta a Lei nº 005.', fundamento: 'no uso de suas atribuições, decreta:', artigos: [{ texto: 'X.', extras: [] }], assinante: { nome: 'Lula', cargo: 'Presidente do Conselho de Ministros' } });
+  assert.match(pcm, /<:premie:\d+> \*\*\| PRESIDÊNCIA DO CONSELHO DE MINISTROS\*\*\n<:constituicao:\d+> \*\*\| DECRETO Nº 018\/2005\*\*/);
+  assert.match(pcm, /\*\*O GOVERNO FEDERAL\*\*, por seu Presidente do Conselho de Ministros, no uso de suas atribuições,\n\n\*\*DECRETA:\*\*/);
+  const min = mensagemAto({ tipo: 'portaria', numero: 19, data: { dia: 3, mes: 8, ano: 2005 }, ementa: 'Determina obras.', fundamento: '', artigos: [{ texto: 'X.', extras: [] }], assinante: { nome: 'Lobão Filho', cargo: 'Ministro dos Recursos Naturais' } });
+  assert.match(min, /🏛️ \*\*\| MINISTÉRIO DOS RECURSOS NATURAIS\*\*\n📄 \*\*\| PORTARIA Nº 019\/2005\*\*/);
+  assert.match(min, /\*\*O MINISTRO DE ESTADO DOS RECURSOS NATURAIS\*\*, no exercício das atribuições de direção ministerial previstas no art\. 102, § 1º, da Constituição da República Federal do Brasil,\n\n\*\*RESOLVE:\*\*/);
+  // divisão: nenhuma parte passa do limite e nada se perde
+  const longo = Array.from({ length: 40 }, (_, k) => `**Art. ${k + 1}º** ` + 'Texto do artigo com bastante conteúdo para encher. '.repeat(6)).join('\n\n');
+  for (const lim of [2000, 4000]) { const ps = divide(longo, lim); assert.ok(ps.every(x => x.length <= lim)); assert.equal(ps.join('\n\n').replace(/\s+/g, ' '), longo.replace(/\s+/g, ' ')); }
+  assert.ok(divide(longo, 2000).length > divide(longo, 4000).length);
+  assert.ok(divide('x'.repeat(5000), 2000).every(x => x.length <= 2000));
+});
+
+test('formato mensagem: privado manda as partes para copiar; público posta no canal em mensagens de até 2.000', async () => {
+  const corpo = Array.from({ length: 12 }, (_, k) => `Art. ${k + 1}º ` + 'Fica estabelecida a regra de número tal, com detalhes suficientes para alongar. '.repeat(5)).join('\n');
+  const form = (pub, fmt, nitro) => ({ ...base, type: 5, data: { custom_id: `ato:form:decreto:0:${pub}:${fmt}:${nitro}`, components: comp({ ementa: 'Dispõe sobre regras.', fundamento: '', corpo, assinam: 'Referenda: Lula - Presidente do Conselho de Ministros', considerandos: 'Considerando que a Assembleia aprovou;\na necessidade de regras' }) } });
+  // privado, sem Nitro
+  let d = discord(); await roda(form(0, 'm', 0), d, { ...env, AI: undefined });
+  assert.match(d.st.editado.content, /Formato: \*\*mensagem de texto\*\* \(\d+ parte\(s\) de até 2\.000 caracteres, sem Nitro\)/);
+  const rasc = JSON.parse(d.st.editado.arq['rascunho.json']); assert.deepEqual(rasc.ato.considerandos, ['a Assembleia aprovou', 'a necessidade de regras']);
+  d.st.arquivos['rascunho.json'] = d.st.editado.arq['rascunho.json'];
+  await roda({ ...base, type: 3, data: { custom_id: 'ato:pub' }, message: { attachments: [{ filename: 'rascunho.json', url: 'https://cdn.test/rascunho.json' }] } }, d);
+  assert.ok(!d.st.enviado && !d.st.postados, 'privado não posta');
+  assert.match(d.st.editado.content, /pronto \(só você vê\)\. Abaixo, em (\d+) parte/);
+  const n = +d.st.editado.content.match(/em (\d+) parte/)[1];
+  assert.ok(n >= 3); assert.equal(d.st.seguintes.length, n);
+  for (const sg of d.st.seguintes) { assert.equal(sg.flags, 64); const t = sg.embeds[0].description; assert.ok(t.startsWith('```\n') && t.length - 8 <= 2000); }
+  assert.match(d.st.seguintes[0].embeds[0].description, /\*\*\| DECRETO Nº 026\/2006\*\*[\s\S]*\*\*CONSIDERANDO\*\* a Assembleia aprovou;/);
+  assert.match(d.st.seguintes.at(-1).embeds[0].description, /LUIZ INÁCIO LULA DA SILVA|LULA\*\*\nPresidente do Conselho de Ministros/);
+  // privado, com Nitro: menos partes
+  let d2 = discord(); await roda(form(0, 'm', 1), d2, { ...env, AI: undefined }); d2.st.arquivos['rascunho.json'] = d2.st.editado.arq['rascunho.json'];
+  await roda({ ...base, type: 3, data: { custom_id: 'ato:pub' }, message: { attachments: [{ filename: 'rascunho.json', url: 'https://cdn.test/rascunho.json' }] } }, d2);
+  assert.ok(d2.st.seguintes.length < n); assert.ok(d2.st.seguintes.every(sg => sg.embeds[0].description.length <= 4096));
+  // público, PDF e mensagem: posta no canal (PDF na primeira) em partes de até 2.000
+  let d3 = discord(); await roda(form(1, 'a', 1), d3, { ...env, AI: undefined }); d3.st.arquivos['rascunho.json'] = d3.st.editado.arq['rascunho.json'];
+  await roda({ ...base, type: 3, data: { custom_id: 'ato:pub' }, message: { attachments: [{ filename: 'rascunho.json', url: 'https://cdn.test/rascunho.json' }] } }, d3);
+  assert.deepEqual(Object.keys(d3.st.enviado.arq), ['decreto_n2620122006.pdf']); assert.ok(d3.st.enviado.content.length <= 2000);
+  assert.ok(d3.st.postados.every(x => x.content.length <= 2000));
+  assert.match(d3.st.editado.content, /publicado em <#CATOS> em \d+ mensagem\(ns\), com o PDF/);
+});
+
+test('PDF com considerandos: preâmbulo termina em vírgula e o verbo vem depois', async () => {
+  const a = montaAto({ tipo: 'decreto', numero: 2, data: D, ementa: 'X.', fundamento: 'no uso de suas atribuições, decreta:', considerandos: ['a necessidade'], artigos: [{ texto: 'Fica X.', extras: [] }], assinante: { nome: 'LULA', cargo: 'Presidente do Conselho de Ministros' } });
+  assert.deepEqual(a.preambulo, { neg: 'O GOVERNO FEDERAL', resto: ', por seu Presidente do Conselho de Ministros, no uso de suas atribuições,' });
+  assert.equal(a.verbo, 'decreta'); assert.deepEqual(a.considerandos, ['a necessidade']);
+  const doc = await PDFDocument.load(await geraPdf(a)); assert.ok(doc.getPageCount() >= 2);
+  const sem = montaAto({ ...a, fundamento: 'no uso de suas atribuições, decreta:', artigos: [{ texto: 'Fica X.', extras: [] }], considerandos: [], assinante: { nome: 'JOSÉ SARNEY DE ARAÚJO COSTA', cargo: 'Presidente da República', padrao: true } });
+  assert.equal(sem.preambulo.resto, ', no uso de suas atribuições, decreta:');
 });

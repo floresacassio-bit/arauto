@@ -48,6 +48,12 @@ Qualquer pessoa do Executivo cria um ato no modelo do **Decreto nº 25** (brasã
 
 **Texto de divulgação**: o ato sai no canal com o cabeçalho do servidor acima do PDF (brasão, órgão, número, ementa, "(EM ANEXO)", data e assinatura). O órgão vem do cargo de quem assina: Presidente da República → `PRESIDÊNCIA DA REPÚBLICA` e título `DECRETO N° 25, DE 10 DE MARÇO DE 2006`; Presidente do Conselho de Ministros → `PRESIDÊNCIA DO CONSELHO DE MINISTROS` e `DECRETO 018/2005`; "Ministro(a) dos Recursos Naturais" → `🏛️ | MINISTÉRIO DOS RECURSOS NATURAIS` e `PORTARIA 019/2005`. **Privado por padrão**: sem marcar nada, o ato não sai no canal. O botão da prévia vira **Finalizar**, e o autor recebe, só para ele, o texto pronto para copiar e o PDF final, para postar onde quiser. Para o bot publicar no canal para todos, marque a opção `publico` do `/ato`. Nesse caso, o autor também recebe o texto para copiar. Os emojis ficam em `EMOJIS_ATOS` (`src/config.js`).
 
+**Considerandos**: decreto, portaria e instrução normativa têm o campo "Considerandos" no formulário, um por linha ("CONSIDERANDO" no começo é opcional). Em branco, o ato sai sem eles. Com eles, o preâmbulo termina em vírgula, vêm os considerandos e depois "DECRETA:"/"RESOLVE:", no PDF e na mensagem. O número e a data à mão ficam no botão **Nº e data** da prévia.
+
+**Preâmbulo por órgão**: Presidência → "O PRESIDENTE DA REPÚBLICA, ..."; PCM → "O GOVERNO FEDERAL, por seu Presidente do Conselho de Ministros, ..."; ministério → "O MINISTRO DE ESTADO DOS ...". Fundamento em branco usa o padrão do órgão (art. 93; arts. 85, 102 e 107, III; art. 102, § 1º).
+
+**Formato** (`/ato formato:`): **Arquivo PDF** (padrão), **Mensagem de texto** (o ato inteiro no modelo do servidor, para colar no Discord) ou **PDF e mensagem**. No modo mensagem, o texto vem dividido em partes para copiar e colar na ordem: até 2.000 caracteres sem Nitro e até 4.000 com Nitro (opção `nitro`). Cada parte vem num bloco de código, só para o autor. Com `publico`, o bot posta no canal em mensagens de até 2.000 (o limite de bot), com o PDF na primeira se for "PDF e mensagem".
+
 **Quem pode usar**: administração, quem tem `CARGO_PRESIDENTE_ID` e quem tem algum cargo de `CARGOS_EXECUTIVO_IDS` (IDs separados por vírgula). Só o Presidente e a administração usam a assinatura embutida do Presidente (José Sarney).
 
 **Como funciona**
