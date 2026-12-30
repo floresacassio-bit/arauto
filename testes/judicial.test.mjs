@@ -14,8 +14,7 @@ import { join } from 'node:path';
 
 const D = { dia: 24, mes: 9, ano: 2006 };
 // Portaria GP nº 69/2019 (o modelo real), com a ementa que o servidor acrescenta
-const MODELO = `<:Brasao_brasil:1542621330816635042> **| REPÚBLICA FEDERAL DO BRASIL**
-<:stf:999> **| SUPREMO TRIBUNAL FEDERAL**
+const MODELO = `<:Brasao_brasil:1542621330816635042> **| SUPREMO TRIBUNAL FEDERAL**
 -# Gabinete da Presidência
 
 **PORTARIA GP Nº 69, DE 24 DE SETEMBRO DE 2006.**
@@ -38,11 +37,11 @@ Presidente`;
 test('mensagem igual à Portaria GP nº 69/2019 (timbre, CONSIDERANDO com ";" e "," no último, RESOLVE, texto livre), com ementa', () => {
   const corpo = corpoJud('RESOLVE, nos termos do art. 43 e seguintes do Regimento Interno, instaurar inquérito para apuração dos fatos.\nDesigno para a condução do feito a eminente Ministra **Sabrina Odebrecht**.');
   assert.equal(corpo.modo, 'livre'); assert.equal(corpo.acrescentou, false);
-  const t = mensagemJud({ tipo: 'portaria', numero: 69, data: D, ementa: 'Instaura inquérito e designa Ministro para a sua condução', fundamento: fundamentoJud(''), considerandos: considerandosDe('CONSIDERANDO que velar pela intangibilidade das prerrogativas do Supremo Tribunal Federal é atribuição regimental do Presidente da Corte (RISTF, art. 13, I);\na existência de notícias fraudulentas,'), corpo, assinante: assinanteJud({}) }, { stf: '<:stf:999>' });
+  const t = mensagemJud({ tipo: 'portaria', numero: 69, data: D, ementa: 'Instaura inquérito e designa Ministro para a sua condução', fundamento: fundamentoJud(''), considerandos: considerandosDe('CONSIDERANDO que velar pela intangibilidade das prerrogativas do Supremo Tribunal Federal é atribuição regimental do Presidente da Corte (RISTF, art. 13, I);\na existência de notícias fraudulentas,'), corpo, assinante: assinanteJud({}) });
   assert.equal(t, MODELO);
-  // com "Art.": RESOLVE: e artigos (vigência acrescentada); sem considerandos; sem o emoji :stf: no servidor, sai ⚖️
+  // com "Art.": RESOLVE: e artigos (vigência acrescentada); sem considerandos
   const s = mensagemJud({ tipo: 'resolucao', numero: 12, data: D, ementa: 'E.', fundamento: fundamentoJud('O PRESIDENTE DO SUPREMO TRIBUNAL FEDERAL, no uso da competência do art. 13 do RISTF.'), considerandos: [], corpo: corpoJud('Art. 1º Fica X.\nI. inciso;\nII. outro.'), assinante: assinanteJud({ STF_PRESIDENTE_NOME: 'Fulano de Tal' }) });
-  assert.match(s, /\n⚖️ \*\*\| SUPREMO TRIBUNAL FEDERAL\*\*\n/); assert.match(s, /no uso da competência do art\. 13 do RISTF,\n\n\*\*RESOLVE:\*\*\n\n\*\*Art\. 1º\*\* Fica X\.\nI\. inciso;\nII\. outro\.\n\n\*\*Art\. 2º\*\* Este Ato entra em vigor/);
+  assert.ok(s.startsWith('<:Brasao_brasil:1542621330816635042> **| SUPREMO TRIBUNAL FEDERAL**\n-# Gabinete da Presidência\n')); assert.ok(!/REPÚBLICA FEDERAL|:stf:/.test(s)); assert.match(s, /no uso da competência do art\. 13 do RISTF,\n\n\*\*RESOLVE:\*\*\n\n\*\*Art\. 1º\*\* Fica X\.\nI\. inciso;\nII\. outro\.\n\n\*\*Art\. 2º\*\* Este Ato entra em vigor/);
   assert.match(s, /\*\*RESOLUÇÃO Nº 12, DE 24 DE SETEMBRO DE 2006\.\*\*/); assert.match(s, /Ministro \*\*FULANO DE TAL\*\*\nPresidente$/);
 });
 
@@ -104,11 +103,11 @@ test('só o Presidente do STF (ou a administração) usa; outro membro recebe av
   assert.equal(ok.type, 9); assert.equal(ok.data.custom_id, 'jud:form:portaria:0:m:0'); assert.equal(ok.data.components.length, 5);
 });
 
-test('prévia no modelo (com o emoji :stf: do servidor), número seguinte do canal; Finalizar entrega as partes; Reabrir volta', async () => {
+test('prévia no modelo (brasão e SUPREMO TRIBUNAL FEDERAL), número seguinte do canal; Finalizar entrega as partes; Reabrir volta', async () => {
   limpaCacheEmojis();
   const d = discord([{ content: '**PORTARIA GP Nº 2, DE 1 DE SETEMBRO DE 2006.**' }]);
   await roda(form('0:m:0'), d);
-  const e = d.st.editado; assert.match(e.content, /^<:Brasao_brasil:\d+> \*\*\| REPÚBLICA FEDERAL DO BRASIL\*\*\n<:stf:777> \*\*\| SUPREMO TRIBUNAL FEDERAL\*\*/);
+  const e = d.st.editado; assert.match(e.content, /^<:Brasao_brasil:\d+> \*\*\| SUPREMO TRIBUNAL FEDERAL\*\*\n-# Gabinete da Presidência\n/);
   assert.match(e.content, /\*\*PORTARIA GP Nº 3, DE 20 DE DEZEMBRO DE 2006\.\*\*/); assert.match(e.content, /-# Gabinete da Presidência/); assert.match(e.content, /prévia \(só você vê\)/); assert.deepEqual(Object.keys(e.arq), ['rascunho.json']);
   assert.deepEqual(e.components[0].components.map(c => c.custom_id), ['jud:pub', 'jud:edit', 'jud:mais', 'jud:nd', 'jud:can']);
   const msg = msgDe(d);

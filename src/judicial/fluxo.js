@@ -44,7 +44,7 @@ export function montaRascunhoJud(entrada, tipo, env) {
   return { v: 1, tipo, entrada: e, ementa: e.ementa.replace(/\s+/g, ' '), fundamento: fundamentoJud(e.fundamento), considerandos: considerandosDe(e.considerandos), corpo, assinante: assinanteJud(env), manual, avisos };
 }
 
-// Emojis do servidor pelo nome (o :stf: não tem ID fixo no código): procura uma vez e guarda
+// Emoji do brasão pelo nome nos emojis do servidor (se o ID mudar, continua certo); procura uma vez e guarda
 let cacheEmojis = null;
 async function emojisDo(api, guild) {
   if (!cacheEmojis || Date.now() - cacheEmojis.t > 3600e3) {
@@ -95,7 +95,6 @@ async function previa(f, env, api, i, r) {
     r.manual && (r.manual.numero || r.manual.data) ? `Número e data: **definidos por você** (${numeroEDataTxt(r.manual)}).` : `Número e data: **automáticos**${achou ? '' : ` (não achei ${TIPOS_JUD[r.tipo].nome.toLowerCase()}s anteriores em <#${canal}>: confira no botão **Nº e data**)`}.`,
     `Assina: **${r.assinante.tratamento} ${r.assinante.nome}**, Presidente do Supremo Tribunal Federal.`, r.corpo.modo === 'livre' ? 'Texto **livre**: a 1ª linha segue "RESOLVE," e as outras viram parágrafos (para artigos, comece com "Art. 1º").' : 'Texto em **artigos**, depois de "RESOLVE:".',
     ...(r.entrada.extras && r.entrada.extras.length ? [`Texto: **${r.entrada.extras.length + 1} blocos**. **Editar** mexe no 1º; **Mais texto** mostra o último para corrigir.`] : ['Texto longo? Use **Mais texto** para continuar (até 4.000 caracteres por vez).']),
-    ...(emojis.stf ? [] : ['⚠️ Não achei o emoji `:stf:` no servidor: saiu ⚖️ no lugar.']),
     ...(repetido ? [`⚠️ Já existe ${TIPOS_JUD[r.tipo].nome.toLowerCase()} nº ${numero} em <#${canal}>.`] : []), ...r.avisos.map(a => '⚠️ ' + a)].join('\n');
   const topo = partes[0].slice(0, Math.max(200, 1990 - info.length - 2));
   const arquivos = [...(fmt !== 'm' ? [{ nome: 'previa_' + arquivoJud(r.tipo, numero, data), bytes: await geraPdfJud(d), tipo: 'application/pdf' }] : []), rascunhoArq(r)];

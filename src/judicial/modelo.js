@@ -14,7 +14,7 @@ export const TIPOS_JUD = {
 export const tipoJudValido = t => Object.prototype.hasOwnProperty.call(TIPOS_JUD, t);
 export const VIGENCIA = 'Este Ato entra em vigor na data de sua publicação.';
 export const FUNDAMENTO_STF = 'no uso de suas atribuições que lhe confere o Regimento Interno';
-export const EMOJIS_JUD = { brasao: { nome: 'Brasao_brasil', id: '1542621330816635042' }, stf: { nome: 'stf', id: '' } };
+export const EMOJIS_JUD = { brasao: { nome: 'Brasao_brasil', id: '1542621330816635042' } };
 
 const p2 = n => String(n).padStart(2, '0');
 // Como a Portaria GP nº 69/2019: "PORTARIA GP Nº 69, DE 14 DE MARÇO DE 2019"
@@ -52,7 +52,7 @@ export const fimConsiderando = (k, n) => k === n - 1 ? ',' : ';';
 // Texto do ato no modelo da Portaria GP nº 69/2019, com a ementa (que o modelo real não tem) logo abaixo do título
 export function mensagemJud({ tipo, numero, data, ementa, fundamento, considerandos = [], corpo, assinante }, emojis = {}) {
   const e = k => emojis[k] || (EMOJIS_JUD[k].id ? `<:${EMOJIS_JUD[k].nome}:${EMOJIS_JUD[k].id}>` : '⚖️');
-  const l = [`${e('brasao')} **| REPÚBLICA FEDERAL DO BRASIL**`, `${e('stf')} **| SUPREMO TRIBUNAL FEDERAL**`, '-# Gabinete da Presidência', '',
+  const l = [`${e('brasao')} **| SUPREMO TRIBUNAL FEDERAL**`, '-# Gabinete da Presidência', '',
     `**${tituloJud(tipo, numero, data)}.**`, '', `*${ponto(ementa)}*`, '',
     `**O PRESIDENTE DO SUPREMO TRIBUNAL FEDERAL**, ${fundamento},`, ''];
   considerandos.forEach((c, k) => l.push(`**CONSIDERANDO** ${c}${fimConsiderando(k, considerandos.length)}`, ''));
