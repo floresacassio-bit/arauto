@@ -10,7 +10,7 @@ const TAM = 15, LINHA = 24;                                  // corpo: 15 pt, li
 const PRETO = [0, 0, 0], TEXTO = [0x0f / 255, 0x11 / 255, 0x15 / 255], VERMELHO = [1, 0, 0];
 
 // Quebra em linhas de palavras; cada palavra leva a sua fonte (negrito só no começo) e `cola` quando vem grudada na anterior (ex.: a vírgula)
-function quebra(partes, s, larg1, largN) {
+export function quebra(partes, s, larg1, largN) {
   const palavras = []; let fimEspaco = true;
   for (const { t, f } of partes) for (const w of limpaTexto(t).split(/(\s+)/)) {
     if (!w) continue;

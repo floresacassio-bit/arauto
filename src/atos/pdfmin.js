@@ -6,7 +6,8 @@ const enc = new TextEncoder();
 export const FONTES = { reg: 'F1', neg: 'F2' };
 
 // Unicode → byte WinAnsi (o que a fonte entende); fora do alfabeto vira "?"; controles saem
-export const byteDe = cp => (cp >= 32 && cp <= 126) || (cp >= 160 && cp <= 255) ? cp : (WINANSI[cp] ?? (cp < 32 || cp === 127 ? -1 : 63));
+// 128 a 159: já é o byte WinAnsi (o texto passou por limpaTexto antes de ser desenhado), então fica como está: sem isso, travessão e aspas curvas viravam "?"
+export const byteDe = cp => (cp >= 32 && cp <= 126) || (cp >= 128 && cp <= 255) ? cp : (WINANSI[cp] ?? (cp < 32 || cp === 127 ? -1 : 63));
 export const bytesDe = t => { const o = []; for (const c of String(t)) { const b = byteDe(c.codePointAt(0)); if (b >= 0) o.push(b); } return o; };
 export const largura = (f, t, s) => { let w = 0; for (const b of bytesDe(t)) w += LARGURAS[f][b - 32] || 0; return w * s / 1000; };
 export const limpaTexto = t => String.fromCharCode(...bytesDe(t));   // texto como a fonte vai mostrar (para medir e desenhar)
@@ -50,4 +51,5 @@ export function novoPdf({ titulo = '', autor = '' } = {}) {
 export const ops = {
   texto: (x, y, txt, tam, fonte, cor) => `BT ${cor.map(n2).join(' ')} rg /${FONTES[fonte]} ${n2(tam)} Tf ${n2(x)} ${n2(y)} Td ${hex(bytesDe(txt))} Tj ET`,
   imagem: (nome, x, y, w, h) => `q ${n2(w)} 0 0 ${n2(h)} ${n2(x)} ${n2(y)} cm /${nome} Do Q`,
+  linha: (x1, y1, x2, y2, w = 0.6) => `q ${n2(w)} w 0 0 0 RG ${n2(x1)} ${n2(y1)} m ${n2(x2)} ${n2(y2)} l S Q`,   // traço da assinatura
 };

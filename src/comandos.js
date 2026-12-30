@@ -8,6 +8,12 @@ export const COMANDOS = [
     { type: 3, name: 'link', description: 'Link do canal, tópico ou mensagem (botão direito → Copiar link)', required: true, max_length: 200 },
     { type: 4, name: 'quantas', description: 'Quantas mensagens ler do canal ou tópico (padrão 50, até 200)', required: false, min_value: 1, max_value: 200 },
   ] },
+  { name: 'projeto', description: 'Protocola projeto de lei, de lei complementar ou PEC, em PDF e/ou mensagem (Deputados)', type: 1, contexts: [0], options: [
+    { type: 3, name: 'tipo', description: 'Tipo da proposição', required: true, choices: [{ name: 'Projeto de Lei', value: 'pl' }, { name: 'Projeto de Lei Complementar', value: 'plp' }, { name: 'Proposta de Emenda à Constituição', value: 'pec' }] },
+    { type: 3, name: 'formato', description: 'Como sai: arquivo PDF (padrão), mensagem de texto ou os dois', required: false, choices: [{ name: 'Arquivo PDF', value: 'p' }, { name: 'Mensagem de texto', value: 'm' }, { name: 'PDF e mensagem', value: 'a' }] },
+    { type: 5, name: 'nitro', description: 'Tenho Nitro: dividir a mensagem em partes de 4.000 caracteres (sem Nitro: 2.000)', required: false },
+    { type: 5, name: 'publico', description: 'Publicar no canal para todos (padrão: não; o projeto fica só para você copiar)', required: false },
+  ] },
   { name: 'ato', description: 'Cria um ato do Executivo (decreto, portaria, mensagem...) com prévia em PDF antes de publicar', type: 1, contexts: [0], options: [
     { type: 3, name: 'tipo', description: 'Tipo do ato', required: true, choices: [{ name: 'Decreto', value: 'decreto' }, { name: 'Portaria', value: 'portaria' }, { name: 'Mensagem', value: 'mensagem' }, { name: 'Ofício', value: 'oficio' }, { name: 'Instrução Normativa', value: 'instrucao' }] },
     { type: 5, name: 'ia', description: 'Usar a IA para organizar o texto (padrão: sim)', required: false },

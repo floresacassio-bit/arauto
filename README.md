@@ -17,6 +17,16 @@ Lista de cidadãos: `/cidadaos` (opção `publico`) mostra quem tem o cargo Cida
 Rotas: `/interacoes` (o Discord chama), `/instalar` (registra os comandos), `/atualizar` (testa o relógio).
 Teste: `npm test`.
 
+## Projetos do Legislativo (`/projeto`)
+
+`/projeto tipo:<PL | PLP | PEC> formato:<PDF | mensagem | os dois> nitro publico` (Deputados e administração). O formulário pede ementa, autoria ("Nome - PARTIDO/UF", uma pessoa por linha, "Deputada" no começo para o feminino), texto em artigos, justificativa (um parágrafo por linha) e, se quiser, número e data.
+- **Mensagem**: segue o modelo da Assembleia (cabeçalho, gabinete, título, ementa, autoria, "A ASSEMBLEIA NACIONAL decreta:", artigos, justificativa, "Sala das Sessões" e um "Assinado" por autor). Vem dividida em partes de até 2.000 caracteres, ou 4.000 com `nitro`, cada uma num bloco para copiar.
+- **PDF**: A4, com brasão, "ASSEMBLEIA NACIONAL", gabinete, título, ementa recuada, autoria, artigos, justificativa e assinatura dos autores.
+- **Privado por padrão**: o botão é **Finalizar**, e o projeto fica só para o autor. Com `publico`, o bot posta no canal (`PROJETOS_CANAL_ID`, ou o canal do comando).
+- **Artigo de vigência**: entra no fim se faltar.
+- **Número automático**: o próximo da série do tipo (PL, PLP e PEC separados), pelo que já está no canal. Variáveis opcionais: `PROJETOS_ULTIMO_PL`, `PROJETOS_ULTIMO_PLP`, `PROJETOS_ULTIMO_PEC`.
+- **Quem pode**: o cargo dos Deputados (`1357867220394311791`, ou `CARGOS_DEPUTADOS_IDS`) e a administração.
+
 ## Fontes (`/extrair` e a entrada para o bot dos NPCs)
 
 `/extrair link:<link> quantas:<n>` (administração) lê um canal, tópico ou mensagem do Discord, transforma os PDFs anexados em texto (toMarkdown da Cloudflare, grátis para PDF) e devolve um arquivo `.md` só para quem pediu. Se houver o segredo `GITHUB_TOKEN`, também salva em `diario/fontes/` no repositório **privado** `floresacassio-bit/alrp-npcs` (branch `diario`), para o Claude ler. Ele se recusa a salvar em repositório público.
