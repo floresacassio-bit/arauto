@@ -46,6 +46,8 @@ Variáveis em `wrangler.jsonc` → `vars` (o Cloudflare publica sozinho depois d
 
 Qualquer pessoa do Executivo cria um ato no modelo do **Decreto nº 25** (brasão, título, ementa em vermelho, texto, data e assinatura na 2ª página). Tipos: **decreto**, **portaria**, **mensagem**, **ofício** e **instrução normativa** (`/ato tipo:...`). Decreto, portaria e instrução normativa têm artigos ("Art. 1°") e começam com "O/A <CARGO>, no uso de suas atribuições, decreta/resolve:"; mensagem e ofício são texto corrido (um parágrafo por linha, sem "Art."). Decreto e mensagem fecham com "Brasília, data; Nº da Independência e Nº da República"; os demais, com "Brasília, data.". Para criar outro tipo, acrescente uma linha na tabela `TIPOS` de `src/atos/modelo.js`.
 
+**Texto de divulgação**: o ato sai no canal com o cabeçalho do servidor acima do PDF (brasão, órgão, número, ementa, "(EM ANEXO)", data e assinatura). O órgão vem do cargo de quem assina: Presidente da República → `PRESIDÊNCIA DA REPÚBLICA` e título `DECRETO N° 25, DE 10 DE MARÇO DE 2006`; Presidente do Conselho de Ministros → `PRESIDÊNCIA DO CONSELHO DE MINISTROS` e `DECRETO 018/2005`; "Ministro(a) dos Recursos Naturais" → `🏛️ | MINISTÉRIO DOS RECURSOS NATURAIS` e `PORTARIA 019/2005`. Depois de publicar, o autor recebe (só ele vê) o mesmo texto num bloco pronto para copiar, com o PDF. Os emojis ficam em `EMOJIS_ATOS` (`src/config.js`).
+
 **Quem pode usar**: administração, quem tem `CARGO_PRESIDENTE_ID` e quem tem algum cargo de `CARGOS_EXECUTIVO_IDS` (IDs separados por vírgula). Só o Presidente e a administração usam a assinatura embutida do Presidente (José Sarney).
 
 **Como funciona**

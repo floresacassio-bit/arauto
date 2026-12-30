@@ -1,5 +1,6 @@
 // Regras do ato (decreto, e depois portaria): texto, numeração, data e fórmula final. Nada aqui chama o Discord nem a IA.
 import { extensoRP } from '../tempo.js';
+import { EMOJIS_ATOS } from '../config.js';
 
 // Tipos de ato do Executivo. `estilo`: "artigos" (Art. 1º, 2º... com preâmbulo "O/A <AUTORIDADE>, ... decreta/resolve:") ou
 // "paragrafos" (texto corrido, para mensagem e ofício). `fecho`: "republica" (Brasília, data; Nº da Independência e Nº da República) ou "simples".
@@ -121,6 +122,43 @@ export function numeroEDataManual(txt) {
 export const numeroEDataTxt = m => [m && m.numero ? String(m.numero) : '', m && m.data ? `${String(m.data.dia).padStart(2, '0')}/${String(m.data.mes).padStart(2, '0')}/${m.data.ano}` : ''].filter(Boolean).join(', ');
 export const numerosDe = (mensagens, tipo = 'decreto') => {
   const g = daSerie(tipo), arq = g.map(t => t.arq).join('|'), tit = g.map(t => t.maiusc.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'), re1 = new RegExp('^(?:' + arq + ')_n(\\d{2,})(\\d{8})\\.', 'i'), re2 = new RegExp('(?:' + tit + ')\\s+N[°º]\\s*(\\d+)', 'i'), s = new Set();
-  for (const m of mensagens || []) { for (const a of m.attachments || []) { const x = re1.exec(a.filename || ''); if (x) s.add(parseInt(x[1], 10)); } const t = re2.exec(m.content || ''); if (t) s.add(parseInt(t[1], 10)); }
+  const re3 = new RegExp('(?:' + tit + ')\\s+(\\d{1,4})\\/\\d{4}', 'i');   // "PORTARIA 019/2005" (divulgação dos ministérios e da PCM)
+  for (const m of mensagens || []) { for (const a of m.attachments || []) { const x = re1.exec(a.filename || ''); if (x) s.add(parseInt(x[1], 10)); } const t = re2.exec(m.content || '') || re3.exec(m.content || ''); if (t) s.add(parseInt(t[1], 10)); }
   return s;
 };
+
+// ---- Texto de divulgação no Discord (vai no canal com o PDF e volta para o autor, pronto para copiar) ----
+// Órgão que emite, pelo cargo de quem assina: Presidência da República, Presidência do Conselho de Ministros ou o ministério.
+const tiraAcento = t => String(t).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+export function orgaoDe(cargo) {
+  const c = limpa(cargo).replace(/\s+/g, ' '), s = tiraAcento(c);
+  if (!c || /presidente da republica/.test(s)) return { tipo: 'presidencia', nome: 'PRESIDÊNCIA DA REPÚBLICA' };
+  if (/presidente do conselho de ministros|^pcm$|primeir[oa][ -]ministr/.test(s)) return { tipo: 'pcm', nome: 'PRESIDÊNCIA DO CONSELHO DE MINISTROS' };
+  const m = /^ministr[oa]\s+(?:de\s+estado\s+)?(.+)$/i.exec(c);
+  if (m) return { tipo: 'ministerio', nome: ('MINISTÉRIO ' + m[1]).toUpperCase() };
+  return { tipo: 'orgao', nome: c.toUpperCase() };
+}
+// Título no padrão de cada órgão: a Presidência usa "DECRETO N° 25, DE 10 DE MARÇO DE 2006"; os demais, "DECRETO 018/2005"
+export const tituloDivulgacao = (tipo, numero, data, orgao) => orgao.tipo === 'presidencia'
+  ? `${TIPOS[tipo].maiusc} N° ${numeroTxt(numero)}, DE ${extensoRP(data).toUpperCase()}`
+  : `${TIPOS[tipo].maiusc} ${String(numero).padStart(3, '0')}/${data.ano}`;
+export function divulgacao({ tipo, numero, data, ementa, assinante }) {
+  const org = orgaoDe(assinante && assinante.cargo), E = EMOJIS_ATOS;
+  const icone = org.tipo === 'presidencia' ? E.PRESIDENCIA : org.tipo === 'pcm' ? E.PCM : E.ORGAO;
+  const em = String(ementa || '').replace(/\s+/g, ' ').trim();
+  return [
+    `${E.BRASAO} **| REPÚBLICA FEDERAL DO BRASIL**`,
+    `${icone} **| ${org.nome}**`,
+    `${E.CONSTITUICAO} **| ${tituloDivulgacao(tipo, numero, data, org)}**`,
+    '',
+    `*${em}*`,
+    '',
+    '(EM ANEXO)',
+    '',
+    `*Brasília, ${extensoRP(data)}.*`,
+    '',
+    '🖊️ *Assinado*',
+    `**${String((assinante && assinante.nome) || '').toUpperCase()}**`,
+    ...(assinante && assinante.cargo ? [assinante.cargo] : []),
+  ].join('\n');
+}
