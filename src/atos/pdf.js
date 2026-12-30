@@ -32,7 +32,7 @@ export function quebra(partes, s, larg1, largN, folga = 4) {
 }
 
 // Imagens do PDF a partir de PNG "cru" (os dados comprimidos entram como estão, sem decodificar: quase nenhum CPU)
-const imagemIndexada = (pdf, indicePng, alfaPng) => { const i = pngCru(indicePng), m = pngCru(alfaPng); return pdf.imagem({ w: i.w, h: i.h, paleta: i.plte, dados: i.dados, mascara: { w: m.w, h: m.h, dados: m.dados } }); };
+export const imagemIndexada = (pdf, indicePng, alfaPng) => { const i = pngCru(indicePng), m = pngCru(alfaPng); return pdf.imagem({ w: i.w, h: i.h, paleta: i.plte, dados: i.dados, mascara: { w: m.w, h: m.h, dados: m.dados } }); };
 // Zeros em RunLengthDecode (128 por par de bytes): a base de cor única da assinatura quase não ocupa espaço
 const zerosRL = n => { const pares = Math.ceil(n / 128), o = new Uint8Array(pares * 2 + 1); for (let k = 0; k < pares; k++) { o[k * 2] = 129; o[k * 2 + 1] = 0; } o[pares * 2] = 128; return o; };
 export const imagemTinta = (pdf, { alfaPng, tinta }) => { const m = pngCru(alfaPng); const r = pdf.imagem({ w: m.w, h: m.h, paleta: Uint8Array.from(tinta.map(v => Math.max(0, Math.min(255, v)))), dados: zerosRL(m.w * m.h), filtro: 'RunLengthDecode', preditor: false, mascara: { w: m.w, h: m.h, dados: m.dados } }); return { ...r, w: m.w, h: m.h }; };

@@ -16,6 +16,12 @@ export const COMANDOS = [
     { type: 5, name: 'urgencia', description: 'Pedir regime de urgência (padrão: não)', required: false },
     { type: 11, name: 'assinatura', description: 'Assinatura pronta do 1º autor (gere em /assinatura, no site do bot). Sem ela, sai só o nome.', required: false },
   ] },
+  { name: 'atojudicial', description: 'Ato da Presidência do STF (portaria, resolução...) no modelo do Diário da Justiça Eletrônico', type: 1, contexts: [0], options: [
+    { type: 3, name: 'tipo', description: 'Tipo do ato', required: true, choices: [{ name: 'Portaria', value: 'portaria' }, { name: 'Resolução', value: 'resolucao' }, { name: 'Instrução Normativa', value: 'instrucao' }, { name: 'Ato', value: 'ato' }] },
+    { type: 3, name: 'formato', description: 'Como sai: mensagem de texto (padrão), PDF ou os dois', required: false, choices: [{ name: 'Mensagem de texto', value: 'm' }, { name: 'Arquivo PDF', value: 'p' }, { name: 'Mensagem e PDF', value: 'a' }] },
+    { type: 5, name: 'nitro', description: 'Tenho Nitro: dividir a mensagem em partes de 4.000 caracteres (sem Nitro: 2.000)', required: false },
+    { type: 5, name: 'publico', description: 'Publicar no canal para todos (padrão: não; o ato fica só para você copiar)', required: false },
+  ] },
   { name: 'ato', description: 'Cria um ato do Executivo (decreto, portaria, mensagem...) com prévia em PDF antes de publicar', type: 1, contexts: [0], options: [
     { type: 3, name: 'tipo', description: 'Tipo do ato', required: true, choices: [{ name: 'Decreto', value: 'decreto' }, { name: 'Portaria', value: 'portaria' }, { name: 'Mensagem', value: 'mensagem' }, { name: 'Ofício', value: 'oficio' }, { name: 'Instrução Normativa', value: 'instrucao' }] },
     { type: 5, name: 'ia', description: 'Usar a IA para organizar o texto (padrão: sim)', required: false },

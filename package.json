@@ -3,7 +3,7 @@
  "private": true,
  "type": "module",
  "scripts": {
-  "test": "node --test testes/relogio.test.mjs testes/registro.test.mjs testes/ano.test.mjs testes/cidadaos.test.mjs testes/pausa.test.mjs testes/atos.test.mjs testes/fontes.test.mjs testes/projetos.test.mjs"
+  "test": "node --test testes/relogio.test.mjs testes/registro.test.mjs testes/ano.test.mjs testes/cidadaos.test.mjs testes/pausa.test.mjs testes/atos.test.mjs testes/fontes.test.mjs testes/projetos.test.mjs testes/judicial.test.mjs"
  },
  "devDependencies": {
   "pdf-lib": "^1.17.1"

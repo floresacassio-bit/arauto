@@ -6,6 +6,7 @@ import { listaCidadaos, montaPagina } from './cidadania.js';
 import { ehInteracaoDeAto, trataAto } from './atos/fluxo.js';
 import { extraiFonte, salvaNoGithub } from './fontes.js';
 import { ehInteracaoDeProjeto, trataProjeto } from './projetos/fluxo.js';
+import { ehInteracaoJudicial, trataJudicial } from './judicial/fluxo.js';
 
 const json = o => new Response(JSON.stringify(o), { headers: { 'content-type': 'application/json' } });
 const so_voce = content => json({ type: 4, data: { content, flags: 64 } });   // resposta que só quem clicou vê
@@ -36,6 +37,7 @@ export async function trataInteracao(req, env, ctx, f = fetch) {
   const i = JSON.parse(corpo);
   if (i.type === 1) return json({ type: 1 });                              // o Discord testa o endereço com um "ping"
   if (!i.guild_id) return so_voce('Este comando só funciona dentro do servidor.');
+  if (ehInteracaoJudicial(i)) return trataJudicial(i, env, ctx, f, criaApi(env, f));   // /atojudicial: Presidente do STF e administração
   if (ehInteracaoDeProjeto(i)) return trataProjeto(i, env, ctx, f, criaApi(env, f), new URL(req.url).origin);   // /projeto: Deputados e administração
   if (ehInteracaoDeAto(i)) return trataAto(i, env, ctx, f, criaApi(env, f), new URL(req.url).origin);   // /ato: tem a sua própria regra de permissão (Executivo, Presidente ou administração)
   if (!podeUsar(i.member)) return so_voce('Você não tem permissão para usar este comando. Ele é da administração.');
