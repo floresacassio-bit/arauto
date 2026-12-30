@@ -133,10 +133,10 @@ test('/ato abre o formulário; quem não pode recebe recusa só para ele', async
   r = await roda({ ...base, member: { roles: ['X'] }, type: 2, data: { type: 1, name: 'ato', options: [T] } }, d); assert.equal(r.type, 4); assert.equal(r.data.flags, 64); assert.match(r.data.content, /não tem permissão/);
   r = await roda({ ...base, type: 2, data: { type: 1, name: 'ato', options: [T, { name: 'ia', type: 5, value: false }] } }, d); assert.equal(r.data.custom_id, 'ato:form:decreto:0:0:p:0');
 });
-test('formulário enviado → prévia em PDF (número 26, data congelada 20/12/2006) com os 3 botões', async () => {
+test('formulário enviado → prévia em PDF (número 26, data congelada 20/12/2006) com os botões', async () => {
   const d = discord(); const r = await roda(formEnviado({ ementa: '', fundamento: '', corpo: entrada.corpo, assinam: '' }), d);
   assert.equal(r.type, 5); assert.equal(r.data.flags, 64);
-  const e = d.st.editado; assert.match(e.content, /DECRETO N° 26, DE 20 DE DEZEMBRO DE 2006\./); assert.match(e.content, /<#CATOS>/); assert.deepEqual(e.components[0].components.map(c => c.custom_id), ['ato:pub', 'ato:edit', 'ato:nd', 'ato:can']);
+  const e = d.st.editado; assert.match(e.content, /DECRETO N° 26, DE 20 DE DEZEMBRO DE 2006\./); assert.match(e.content, /<#CATOS>/); assert.deepEqual(e.components[0].components.map(c => c.custom_id), ['ato:pub', 'ato:edit', 'ato:mais', 'ato:nd', 'ato:can']);
   assert.deepEqual(Object.keys(e.arq), ['previa_decreto_n2620122006.pdf', 'rascunho.json']); assert.match(e.content, /assinados por \*\*JOSÉ SARNEY DE ARAÚJO COSTA\*\*/); assert.match(e.content, /<:presidente_bandeira:\d+> \*\*\| PRESIDÊNCIA DA REPÚBLICA\*\*/);
   const rasc = JSON.parse(e.arq['rascunho.json']); assert.equal(rasc.usouIA, true); assert.equal(rasc.ato.artigos.length, 3);
   assert.equal((await PDFDocument.load(e.arq['previa_decreto_n2620122006.pdf'])).getPageCount(), 2);
@@ -447,4 +447,13 @@ test('PDF com considerandos: preâmbulo termina em vírgula e o verbo vem depois
   const doc = await PDFDocument.load(await geraPdf(a)); assert.ok(doc.getPageCount() >= 2);
   const sem = montaAto({ ...a, fundamento: 'no uso de suas atribuições, decreta:', artigos: [{ texto: 'Fica X.', extras: [] }], considerandos: [], assinante: { nome: 'JOSÉ SARNEY DE ARAÚJO COSTA', cargo: 'Presidente da República', padrao: true } });
   assert.equal(sem.preambulo.resto, ', no uso de suas atribuições, decreta:');
+});
+
+test('/ato "Mais texto": continua o texto em outro bloco e o ato passa a ter os artigos novos', async () => {
+  const d = discord(); await roda(formEnviado({ ementa: 'Dispõe sobre X.', fundamento: '', corpo: 'Art. 1º Primeiro.', assinam: '' }), d);
+  const msg = () => { d.st.arquivos = d.st.arquivos || {}; d.st.arquivos['rascunho.json'] = d.st.editado.arq['rascunho.json']; return { attachments: [{ filename: 'rascunho.json', url: 'https://cdn.test/rascunho.json' }] }; };
+  const m = await roda({ ...base, type: 3, data: { custom_id: 'ato:mais' }, message: msg() }, d); assert.equal(m.type, 9);
+  await roda({ ...base, type: 5, data: { custom_id: 'ato:maisform', components: [{ type: 1, components: [{ type: 4, custom_id: 'novo', value: 'Art. 2º Segundo.\nI - item;' }] }] }, message: msg() }, d);
+  const r = JSON.parse(d.st.editado.arq['rascunho.json']); assert.deepEqual(r.ato.artigos.map(a => a.texto).slice(0, 2), ['Primeiro.', 'Segundo.']); assert.equal(r.ato.artigos[1].extras[0], 'I - item;');
+  assert.match(d.st.editado.content, /2 blocos/);
 });

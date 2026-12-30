@@ -14,9 +14,9 @@ const so_voce = content => json({ type: 4, data: { content, flags: 64 } });
 const API = 'https://discord.com/api/v10';
 const enc = new TextEncoder();
 const botoes = (...b) => [{ type: 1, components: b }];
-const B = { pub: { type: 2, style: 3, label: 'Publicar', custom_id: 'ato:pub' }, edit: { type: 2, style: 2, label: 'Editar', custom_id: 'ato:edit' }, nd: { type: 2, style: 1, label: 'Nº e data', custom_id: 'ato:nd' }, can: { type: 2, style: 4, label: 'Cancelar', custom_id: 'ato:can' } };
-const BOTOES = botoes(B.pub, B.edit, B.nd, B.can);
-const BOTOES_PRIVADO = botoes({ ...B.pub, label: 'Finalizar' }, B.edit, B.nd, B.can);
+const B = { pub: { type: 2, style: 3, label: 'Publicar', custom_id: 'ato:pub' }, edit: { type: 2, style: 2, label: 'Editar', custom_id: 'ato:edit' }, mais: { type: 2, style: 2, label: 'Mais texto', custom_id: 'ato:mais' }, nd: { type: 2, style: 1, label: 'Nº e data', custom_id: 'ato:nd' }, can: { type: 2, style: 4, label: 'Cancelar', custom_id: 'ato:can' } };
+const BOTOES = botoes(B.pub, B.edit, B.mais, B.nd, B.can);
+const BOTOES_PRIVADO = botoes({ ...B.pub, label: 'Finalizar' }, B.edit, B.mais, B.nd, B.can);
 
 const semAcento = t => String(t).normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 const norm = t => semAcento(t).replace(/\s+/g, ' ').trim().toUpperCase();
@@ -74,14 +74,15 @@ export function quemAssina(env, tipo, membro, apelido, txt, imagem) {
 export async function montaRascunho(env, entrada, ia, { tipo = 'decreto', membro = null, apelido = '', imagem = false } = {}) {
   if (!tipoValido(tipo)) throw new Error('Tipo de ato desconhecido: ' + tipo);
   const T = TIPOS[tipo], avisos = []; let base = null, usouIA = false;
-  const e = { ementa: limpa(entrada.ementa), fundamento: limpa(entrada.fundamento), corpo: limpa(entrada.corpo), assinam: limpa(entrada.assinam), numdata: limpa(entrada.numdata), considerandos: limpa(entrada.considerandos) };
+  const e = { ementa: limpa(entrada.ementa), fundamento: limpa(entrada.fundamento), corpo: limpa(entrada.corpo), assinam: limpa(entrada.assinam), numdata: limpa(entrada.numdata), considerandos: limpa(entrada.considerandos), extras: (entrada.extras || []).map(limpa).filter(Boolean) };
+  const corpo = [e.corpo, ...e.extras].join('\n');   // o 1º bloco (formulário) e os de "Mais texto"
   const manual = numeroEDataManual(e.numdata); if (manual.erro) throw new Error(manual.erro);
   const quem = quemAssina(env, tipo, membro, apelido, e.assinam, imagem);   // antes da IA: se faltar o cargo, avisa logo
   if (ia) {
-    const r = await organizaComIA(env.AI, e, { tipo });
+    const r = await organizaComIA(env.AI, { ...e, corpo }, { tipo });
     if (r.ok) { base = r.dados; usouIA = true; } else avisos.push('Formatei sem a IA: ' + r.motivo + '.');
   }
-  if (!base) base = { ementa: e.ementa, fundamento: e.fundamento, artigos: itensDe(e.corpo, tipo) };
+  if (!base) base = { ementa: e.ementa, fundamento: e.fundamento, artigos: itensDe(corpo, tipo) };
   if (!base.artigos.length) throw new Error('O texto do ato está vazio.');
   const ementa = (e.ementa || base.ementa || '').replace(/\s+/g, ' ').trim();
   if (!ementa) throw new Error('Faltou a ementa (e a IA não sugeriu uma). Escreva a ementa, por exemplo: "Dispõe sobre...".');
@@ -135,7 +136,7 @@ async function mostraPrevia(f, env, api, i, rasc, png) {
   const pdf = await geraPdf(ato), titulo = tituloAto(rasc.tipo, numero, data), manual = rasc.manual && (rasc.manual.numero || rasc.manual.data);
   const div = divulgacao({ tipo: rasc.tipo, numero, data, ementa: rasc.ato.ementa, assinante: rasc.assinante });
   const fmt = rasc.formato || 'p', nPartes = fmt === 'p' ? 0 : divide(textoMensagem(rasc, numero, data), LIMITE(rasc.nitro)).length;
-  const texto = [`📄 **Prévia — ${titulo}**`, '', div, '', `Formato: **${NOME_FORMATO[fmt]}**${nPartes ? ` (${nPartes} parte(s) de até ${LIMITE(rasc.nitro).toLocaleString('pt-BR')} caracteres, ${rasc.nitro ? 'com' : 'sem'} Nitro)` : ''}.`, rasc.publico ? `Confira o PDF abaixo. Ao **Publicar**, o texto acima e o PDF saem em <#${canal}> para todos, assinados por **${rasc.assinante.nome}**.` : `Confira o PDF abaixo. Ao **Finalizar**, você recebe o texto pronto para copiar e o PDF final, só para você (nada sai no canal). Assinado por **${rasc.assinante.nome}**.`, manual ? `Número e data: **definidos por você** (${numeroEDataTxt(rasc.manual)}); o que faltou é automático. Use **Nº e data** para mudar.` : 'Número e data: **automáticos** (próximo número da série no canal e data do relógio do RP, conferidos na hora de publicar). Use **Nº e data** para escolher à mão.', ...(repetido ? [`⚠️ Já existe um ato nº ${numero} publicado em <#${canal}>.`] : []), ...rasc.avisos.map(a => '⚠️ ' + a)].join('\n').slice(0, 1900);
+  const texto = [`📄 **Prévia — ${titulo}**`, '', div, '', `Formato: **${NOME_FORMATO[fmt]}**${nPartes ? ` (${nPartes} parte(s) de até ${LIMITE(rasc.nitro).toLocaleString('pt-BR')} caracteres, ${rasc.nitro ? 'com' : 'sem'} Nitro)` : ''}.`, rasc.publico ? `Confira o PDF abaixo. Ao **Publicar**, o texto acima e o PDF saem em <#${canal}> para todos, assinados por **${rasc.assinante.nome}**.` : `Confira o PDF abaixo. Ao **Finalizar**, você recebe o texto pronto para copiar e o PDF final, só para você (nada sai no canal). Assinado por **${rasc.assinante.nome}**.`, manual ? `Número e data: **definidos por você** (${numeroEDataTxt(rasc.manual)}); o que faltou é automático. Use **Nº e data** para mudar.` : 'Número e data: **automáticos** (próximo número da série no canal e data do relógio do RP, conferidos na hora de publicar). Use **Nº e data** para escolher à mão.', ...(rasc.entrada.extras && rasc.entrada.extras.length ? [`Texto: **${rasc.entrada.extras.length + 1} blocos** (${[rasc.entrada.corpo, ...rasc.entrada.extras].join('\n').length.toLocaleString('pt-BR')} caracteres). **Editar** mexe no 1º; **Mais texto** mostra o último para corrigir.`] : ['Texto longo? Use **Mais texto** para continuar (até 4.000 caracteres por vez).']), ...(repetido ? [`⚠️ Já existe um ato nº ${numero} publicado em <#${canal}>.`] : []), ...rasc.avisos.map(a => '⚠️ ' + a)].join('\n').slice(0, 1990);
   const arquivos = [{ nome: 'previa_' + nomeArquivo(rasc.tipo, numero, data), bytes: pdf, tipo: 'application/pdf' }, { nome: 'rascunho.json', bytes: enc.encode(JSON.stringify(rasc)), tipo: 'application/json' }];
   if (png) arquivos.push({ nome: 'assinatura.png', bytes: png, tipo: 'image/png' });
   const r = await comArquivos(f, 'PATCH', interno(i), { content: texto, components: rasc.publico ? BOTOES : BOTOES_PRIVADO }, arquivos);
@@ -230,6 +231,7 @@ export async function trataAto(i, env, ctx, f, api, origem = '') {
     segue(async () => {
       const png = anexo(i, 'assinatura.png') ? await lerAssinatura(f, i) : null;
       if (png) validaAssinaturaPronta(png, origem);
+      if (anexo(i, 'rascunho.json')) entrada.extras = ((await lerRascunho(f, i)).entrada.extras) || [];   // Editar mexe no 1º bloco; os de "Mais texto" ficam
       const rasc = await montaRascunho(env, entrada, o.ia, { tipo, membro: i.member, apelido: apelidoDe(i), imagem: !!png });
       Object.assign(rasc, { publico: o.publico, formato: o.formato, nitro: o.nitro });
       await mostraPrevia(f, env, api, i, rasc, png);
@@ -252,6 +254,27 @@ export async function trataAto(i, env, ctx, f, api, origem = '') {
     if (m.erro) return so_voce('❌ ' + m.erro);
     if (num && !/^\d{1,4}$/.test(num)) return so_voce('❌ O número deve conter só dígitos (ex.: 26).');
     segue(async () => { const rasc = await lerRascunho(f, i); rasc.manual = m; rasc.entrada.numdata = numeroEDataTxt(m); await mostraPrevia(f, env, api, i, rasc, rasc.assinante && rasc.assinante.imagem ? await lerAssinatura(f, i) : null); });
+    return json({ type: 6 });
+  }
+  if (i.type === 3 && cid === 'ato:mais') {   // continua o texto: o último bloco (para corrigir ou apagar) e um novo
+    try {
+      const rasc = await lerRascunho(f, i), ex = rasc.entrada.extras || [];
+      return json({ type: 9, data: { custom_id: 'ato:maisform', title: 'Mais texto do ato', components: [
+        ...(ex.length ? [campo('ultimo', `Bloco ${ex.length + 1} (o último; apague para tirar)`, 2, { max: 4000, valor: ex.at(-1) })] : []),
+        campo('novo', 'Continuação (entra no fim do texto)', 2, { max: 4000, req: !ex.length, ph: 'Art. 12. ... (ou continue as linhas do texto)' })] } });
+    } catch (e) { return so_voce('❌ ' + e.message); }
+  }
+  if (i.type === 5 && cid === 'ato:maisform') {
+    const ultimo = valorDe(i, 'ultimo'), novo = limpa(valorDe(i, 'novo')), temUltimo = (i.data.components || []).some(l => (l.components || []).some(c => c.custom_id === 'ultimo'));
+    segue(async () => {
+      const rasc = await lerRascunho(f, i), ex = [...(rasc.entrada.extras || [])];
+      if (temUltimo) { if (limpa(ultimo)) ex[ex.length - 1] = ultimo; else ex.pop(); }
+      if (novo) ex.push(novo);
+      const png = rasc.assinante && rasc.assinante.imagem ? await lerAssinatura(f, i) : null;
+      const n = await montaRascunho(env, { ...rasc.entrada, extras: ex }, rasc.ia, { tipo: rasc.tipo || 'decreto', membro: i.member, apelido: apelidoDe(i), imagem: !!png });
+      Object.assign(n, { publico: rasc.publico, formato: rasc.formato, nitro: rasc.nitro, manual: rasc.manual });
+      await mostraPrevia(f, env, api, i, n, png);
+    });
     return json({ type: 6 });
   }
   if (i.type === 3 && cid === 'ato:edit') {

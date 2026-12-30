@@ -37,14 +37,14 @@ export function formularioProjeto(tipo, o, v = {}) {
 const valorDe = (i, id) => { for (const l of (i.data.components || [])) for (const c of (l.components || [])) if (c.custom_id === id) return String(c.value || ''); return ''; };
 
 export function montaRascunhoProjeto(entrada, tipo, apelido) {
-  const e = { ementa: limpa(entrada.ementa), autores: limpa(entrada.autores), corpo: limpa(entrada.corpo), justificativa: limpa(entrada.justificativa), numdata: limpa(entrada.numdata) };
+  const e = { ementa: limpa(entrada.ementa), autores: limpa(entrada.autores), corpo: limpa(entrada.corpo), justificativa: limpa(entrada.justificativa), numdata: limpa(entrada.numdata), extras: (entrada.extras || []).map(limpa).filter(Boolean) };
   if (!e.corpo) throw new Error('O texto do projeto está vazio.');
   if (!e.ementa) throw new Error('Faltou a ementa.');
   const manual = numeroEDataManual(e.numdata); if (manual.erro) throw new Error(manual.erro);
   const autores = autoresDe(e.autores, apelido), avisos = [];
   if (!autores.length) throw new Error('Não consegui saber quem é o autor. Escreva "Nome - PARTIDO/UF" no campo Autoria.');
   if (autores.some(a => !a.partido || !a.uf)) avisos.push('Faltou partido e/ou UF de algum autor. Use "Nome - PARTIDO/UF" (ex.: Maria Souza - PT/RS).');
-  const { artigos, acrescentou } = artigosProjeto(e.corpo, tipo);
+  const { artigos, acrescentou } = artigosProjeto([e.corpo, ...e.extras].join('\n'), tipo);
   if (acrescentou) avisos.push(`Acrescentei o artigo de vigência ("${TIPOS_PROJ[tipo].vig}").`);
   const justificativa = paragrafosJustificativa(e.justificativa);
   if (!justificativa.length) avisos.push('Sem justificativa: o projeto sai sem essa parte.');
@@ -79,7 +79,7 @@ const seguinte = (f, i, corpo) => f(`${API}/webhooks/${i.application_id}/${i.tok
 const anexo = (i, nome) => ((i.message && i.message.attachments) || []).find(x => x.filename === nome);
 async function lerRascunho(f, i) { const a = anexo(i, 'rascunho.json'); if (!a) throw new Error('Não achei o rascunho nesta mensagem. Use /projeto de novo.'); const r = await f(a.url); if (!r.ok) throw new Error('Não consegui ler o rascunho (' + r.status + '). Use o comando de novo.'); return r.json(); }
 
-const BOTOES = (pub) => [{ type: 1, components: [{ type: 2, style: 3, label: pub ? 'Publicar' : 'Finalizar', custom_id: 'prj:pub' }, { type: 2, style: 2, label: 'Editar', custom_id: 'prj:edit' }, { type: 2, style: 1, label: 'Nº e data', custom_id: 'prj:nd' }, { type: 2, style: 4, label: 'Cancelar', custom_id: 'prj:can' }] }];
+const BOTOES = (pub) => [{ type: 1, components: [{ type: 2, style: 3, label: pub ? 'Publicar' : 'Finalizar', custom_id: 'prj:pub' }, { type: 2, style: 2, label: 'Editar', custom_id: 'prj:edit' }, { type: 2, style: 2, label: 'Mais texto', custom_id: 'prj:mais' }, { type: 2, style: 1, label: 'Nº e data', custom_id: 'prj:nd' }, { type: 2, style: 4, label: 'Cancelar', custom_id: 'prj:can' }] }];
 
 async function previa(f, env, api, i, r, png) {
   const canal = env.PROJETOS_CANAL_ID || i.channel_id, { numero, data, repetido, achou } = await numeroEData(env, api, canal, r.manual || {}, r.tipo);
@@ -89,6 +89,7 @@ async function previa(f, env, api, i, r, png) {
     `Formato: **${NOME_FORMATO[fmt]}**${n ? ` (${n} parte(s) de até ${LIMITE(r.nitro).toLocaleString('pt-BR')} caracteres, ${r.nitro ? 'com' : 'sem'} Nitro)` : ''}.`,
     r.publico ? `Ao **Publicar**, sai em <#${canal}> para todos.` : 'Ao **Finalizar**, você recebe o projeto pronto, só para você (nada sai no canal).',
     r.manual && (r.manual.numero || r.manual.data) ? `Número e data: **definidos por você** (${numeroEDataTxt(r.manual)}).` : `Número e data: **automáticos**${achou ? '' : ` (não achei projetos anteriores em <#${canal}>: confira o número no botão **Nº e data**)`}.`,
+    ...(r.entrada.extras && r.entrada.extras.length ? [`Texto dos artigos: **${r.entrada.extras.length + 1} blocos** (${[r.entrada.corpo, ...r.entrada.extras].join('\n').length.toLocaleString('pt-BR')} caracteres). **Editar** mexe no 1º; **Mais texto** mostra o último para corrigir.`] : ['Texto longo? Use **Mais texto** para continuar os artigos (até 4.000 caracteres por vez).']),
     png ? 'Assinatura: **a que você anexou** (no PDF, sobre o nome do 1º autor).' : 'Assinatura: só o nome (para incluir a imagem, use a opção `assinatura` do comando).',
     ...(repetido ? [`⚠️ Já existe um(a) ${TIPOS_PROJ[r.tipo].nome.toLowerCase()} nº ${numero} em <#${canal}>.`] : []), ...r.avisos.map(a => '⚠️ ' + a)].join('\n').slice(0, 1990);
   const x = await comArquivos(f, 'PATCH', interno(i), { content: texto, components: BOTOES(r.publico), allowed_mentions: { parse: [] } }, comPng([{ nome: 'previa_' + arquivoProjeto(r.tipo, numero, data, r.autores), bytes: pdf, tipo: 'application/pdf' }, { nome: 'rascunho.json', bytes: enc.encode(JSON.stringify(r)), tipo: 'application/json' }], png));
@@ -154,14 +155,37 @@ export async function trataProjeto(i, env, ctx, f, api, origem = '') {
     const [, , tipo, ...ro] = cid.split(':'), o = leOpcoes(ro);
     if (!tipoProjValido(tipo)) return so_voce('Tipo desconhecido. Use /projeto de novo.');
     const entrada = { ementa: valorDe(i, 'ementa'), autores: valorDe(i, 'autores'), corpo: valorDe(i, 'corpo'), justificativa: valorDe(i, 'justificativa'), numdata: valorDe(i, 'numdata') };
-    let r; try { r = montaRascunhoProjeto(entrada, tipo, apelidoDe(i)); } catch (e) { return so_voce('❌ ' + e.message); }
-    Object.assign(r, o);
-    segue(async () => { const png = await lerAssinatura(f, i); if (png) validaAssinaturaPronta(png, origem); await previa(f, env, api, i, r, png); });
+    const editando = !!anexo(i, 'rascunho.json');
+    try { montaRascunhoProjeto(entrada, tipo, apelidoDe(i)); } catch (e) { return so_voce('❌ ' + e.message); }   // erro logo, sem apagar a prévia
+    segue(async () => {
+      if (editando) entrada.extras = ((await lerRascunho(f, i)).entrada.extras) || [];   // Editar mexe no 1º bloco; os de "Mais texto" ficam
+      const r = Object.assign(montaRascunhoProjeto(entrada, tipo, apelidoDe(i)), o);
+      const png = await lerAssinatura(f, i); if (png) validaAssinaturaPronta(png, origem); await previa(f, env, api, i, r, png);
+    });
     return json({ type: i.message ? 6 : 5, data: i.message ? undefined : { flags: 64 } });
   }
   if (i.type === 3 && cid === 'prj:can') return json({ type: 7, data: { content: 'Cancelado. Nada foi publicado.', components: [], attachments: [] } });
   if (i.type === 3 && cid === 'prj:pub') { segue(() => finaliza(f, env, api, i)); return json({ type: 7, data: { content: '⏳ Gerando o projeto final...', components: [], attachments: [] } }); }
   if (i.type === 3 && cid === 'prj:edit') { try { const r = await lerRascunho(f, i); return json(formularioProjeto(r.tipo, r, r.entrada)); } catch (e) { return so_voce('❌ ' + e.message); } }
+  if (i.type === 3 && cid === 'prj:mais') {   // continua os artigos: o último bloco (para corrigir ou apagar) e um novo
+    try {
+      const r = await lerRascunho(f, i), ex = r.entrada.extras || [];
+      return json({ type: 9, data: { custom_id: 'prj:maisform', title: 'Mais texto dos artigos', components: [
+        ...(ex.length ? [campo('ultimo', `Bloco ${ex.length + 1} (o último; apague para tirar)`, 2, { max: 4000, valor: ex.at(-1) })] : []),
+        campo('novo', 'Continuação (entra no fim dos artigos)', 2, { max: 4000, req: !ex.length, ph: 'Art. 12. ... (ou continue as linhas do texto)' })] } });
+    } catch (e) { return so_voce('❌ ' + e.message); }
+  }
+  if (i.type === 5 && cid === 'prj:maisform') {
+    const ultimo = valorDe(i, 'ultimo'), novo = limpa(valorDe(i, 'novo')), temUltimo = (i.data.components || []).some(l => (l.components || []).some(c => c.custom_id === 'ultimo'));
+    segue(async () => {
+      const r = await lerRascunho(f, i), ex = [...(r.entrada.extras || [])];
+      if (temUltimo) { if (limpa(ultimo)) ex[ex.length - 1] = ultimo; else ex.pop(); }
+      if (novo) ex.push(novo);
+      const n = Object.assign(montaRascunhoProjeto({ ...r.entrada, extras: ex }, r.tipo, apelidoDe(i)), { publico: r.publico, formato: r.formato, nitro: r.nitro, urgente: r.urgente });
+      n.manual = r.manual; await previa(f, env, api, i, n, await lerAssinatura(f, i));
+    });
+    return json({ type: 6 });
+  }
   if (i.type === 3 && cid === 'prj:nd') {
     try { const r = await lerRascunho(f, i), m = r.manual || {}; return json({ type: 9, data: { custom_id: 'prj:ndform', title: 'Número e data do projeto', components: [campo('numero', 'Número (vazio = automático)', 1, { max: 4, valor: m.numero, ph: 'Ex.: 7' }), campo('data', 'Data dd/mm/aaaa (vazio = relógio do RP)', 1, { max: 10, valor: m.data ? numeroEDataTxt({ data: m.data }) : '', ph: 'Ex.: 20/12/2006' })] } }); }
     catch (e) { return so_voce('❌ ' + e.message); }
