@@ -29,7 +29,8 @@ export function formularioProjeto(tipo, o, v = {}) {
   return { type: 9, data: { custom_id: `prj:form:${tipo}:${idDe(o)}`, title: `Novo: ${TIPOS_PROJ[tipo].nome}`.slice(0, 45), components: [
     campo('ementa', 'Ementa', 1, { max: 400, valor: v.ementa, req: true, ph: 'Ex.: Institui o Cadastro Nacional de... e dá outras providências.' }),
     campo('autores', 'Autoria (Nome - PARTIDO/UF, um por linha)', 2, { max: 600, valor: v.autores, ph: 'Ex.: Deputada Maria Souza - PT/RS. A 1ª linha assina primeiro. Vazio = você' }),
-    campo('corpo', 'Texto (artigos)', 2, { max: 4000, valor: v.corpo, req: true, ph: 'Art. 1º ... (parágrafos § e incisos em linhas próprias). O artigo de vigência entra se faltar' }),
+    // o campo só cabe 4.000 caracteres: o rótulo e a dica avisam que o resto entra depois, pelo botão "Mais texto" da prévia
+    campo('corpo', 'Texto (artigos) — o resto vai na prévia', 2, { max: 4000, valor: v.corpo, req: true, ph: 'Art. 1º... (§ e incisos em linha própria). Não coube? Envie o que der e use "Mais texto" na prévia.' }),
     campo('justificativa', 'Justificativa (um parágrafo por linha)', 2, { max: 4000, valor: v.justificativa, ph: 'O problema; o que a proposta faz; custo e fonte (art. 86)' }),
     campo('numdata', 'Nº e data (opcional)', 1, { max: 60, valor: v.numdata, ph: 'Ex.: 7, 20/12/2006 (ou só o número, ou só a data). Vazio = automático' }),
   ] } };
