@@ -26,7 +26,9 @@ async function anexoEmTexto(env, a, f) {
   const res = await comTempo(env.AI.toMarkdown({ name: nome, blob: new Blob([await r.arrayBuffer()], { type: 'application/pdf' }) }), 12000, nome);
   const x = Array.isArray(res) ? res[0] : res;
   if (!x || x.format === 'error') return { aviso: `${nome}: não consegui ler o PDF${x && x.error ? ' (' + String(x.error).slice(0, 120) + ')' : ''}` };
-  return { texto: String(x.data || '').trim() || '(PDF sem texto: pode ser só imagem escaneada)' };
+  // Tira o título repetido e o bloco "## Metadata" (versão do PDF, programa que gerou etc.), que só gastam espaço
+  const limpo = String(x.data || '').replace(/^#\s+[^\n]*\n+/, '').replace(/^##\s+Metadata\n[\s\S]*?(?=^##\s)/m, '').replace(/^##\s+Contents\n+/m, '').trim();
+  return { texto: limpo || '(PDF sem texto: pode ser só imagem escaneada)' };
 }
 
 // Lê a fonte. opções: quantas (canal ou tópico), servidor (para conferir que o link é deste servidor), maxChars.
