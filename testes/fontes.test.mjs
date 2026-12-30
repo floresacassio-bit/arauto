@@ -32,7 +32,7 @@ function mundo({ vazio = false, privado = true } = {}) {
   };
   return { st, f };
 }
-const AI = { chamadas: 0, async toMarkdown(x) { this.chamadas++; return [{ name: x.name, format: 'markdown', data: '# Relatório\nO Hansa tinha garantias.' }]; } };
+const AI = { chamadas: 0, async toMarkdown(x) { this.chamadas++; return [{ name: x.name, format: 'markdown', data: '# relatorio.pdf\n## Metadata\n- PDFFormatVersion=1.4\n- Creator=Writer\n\n## Contents\n### Page 1\nO Hansa tinha garantias.' }]; } };
 
 test('lê o link do canal, do tópico e da mensagem', () => {
   assert.deepEqual(leLink('https://discord.com/channels/123/456'), { servidor: '123', canal: '456', msg: null });
@@ -47,7 +47,7 @@ test('extrai o canal (PDF em texto, embed, nome do NPC) e salva no GitHub privad
   const r = await extraiFonte(criaApi({ DISCORD_BOT_TOKEN: 'x' }, f2), { AI }, 'https://discord.com/channels/9/111', { f: f2 });
   assert.equal(r.mensagens, 3); assert.equal(r.pdfs, 1);
   assert.match(r.texto, /## Marco Maciel · 20\/12\/2026 11:00\n\nO banco quebrou\./);
-  assert.match(r.texto, /### Anexo: relatorio\.pdf\n\n# Relatório/);
+  assert.match(r.texto, /### Anexo: relatorio\.pdf\n\n### Page 1\nO Hansa tinha garantias\./); assert.ok(!r.texto.includes('PDFFormatVersion'));
   assert.match(r.texto, /\(anexo: foto\.png, imagem\)/);
   assert.match(r.texto, /\*\*DECRETO Nº 30\*\*/);
   assert.ok(r.texto.indexOf('DECRETO') < r.texto.indexOf('O banco quebrou'));   // ordem cronológica
