@@ -6,6 +6,11 @@ import { trataInteracao } from '../src/interacoes.js';
 import { COMANDOS } from '../src/comandos.js';
 import { autoresDe, mensagemProjeto, numerosProjeto, artigosProjeto, tituloProjeto, arquivoProjeto } from '../src/projetos/modelo.js';
 import { geraPdfProjeto } from '../src/projetos/pdf.js';
+import { execFileSync } from 'node:child_process';
+import { writeFileSync, mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { SCRIPT } from '../src/atos/ferramenta.js';
 
 const D = { dia: 20, mes: 12, ano: 2006 };
 
@@ -26,10 +31,10 @@ test('mensagem no modelo da Assembleia, título e arquivo', () => {
     '---', '', '**JUSTIFICATIVA**', '', 'O problema.', '', 'A proposta.', '',
     'Sala das Sessões, 20 de dezembro de 2006.', '', '🖊️ ***Assinado***', '*MARIA SOUZA*', 'Deputada Federal — RS'].join('\n'));
   assert.equal(tituloProjeto('plp', 2, D), 'PROJETO DE LEI COMPLEMENTAR N° 002, DE 20 DE DEZEMBRO DE 2006');
-  assert.equal(arquivoProjeto('pec', 1, D), 'pec_n00120122006.pdf');
+  assert.equal(arquivoProjeto('pec', 1, D, autoresDe('Osmar José Serraglio - PMDB/PR')), 'pec001_2006_serraglio.pdf');
   // PL e PLP têm séries separadas
-  const msgs = [{ content: '**PROJETO DE LEI N° 006, DE 1 DE MAIO DE 2004**' }, { content: '**PROJETO DE LEI COMPLEMENTAR N° 002, DE 1 DE MAIO DE 2004**' }, { attachments: [{ filename: 'pl_n00920122006.pdf' }] }];
-  assert.deepEqual([...numerosProjeto(msgs, 'pl')].sort(), [6, 9]); assert.deepEqual([...numerosProjeto(msgs, 'plp')], [2]);
+  const msgs = [{ content: '**PROJETO DE LEI N° 006, DE 1 DE MAIO DE 2004**' }, { content: '**PROJETO DE LEI COMPLEMENTAR N° 002, DE 1 DE MAIO DE 2004**' }, { attachments: [{ filename: 'pl_n00920122006.pdf' }] }, { attachments: [{ filename: 'pl011_2006_serraglio.pdf' }, { filename: 'plp003_2006_x.pdf' }] }];
+  assert.deepEqual([...numerosProjeto(msgs, 'pl')].sort((a, b) => a - b), [6, 9, 11]); assert.deepEqual([...numerosProjeto(msgs, 'plp')].sort(), [2, 3]);
 });
 
 test('PDF do projeto: A4, com justificativa e assinatura dos autores', async () => {
@@ -65,7 +70,7 @@ const CAMPOS = { ementa: 'Institui o Cadastro Nacional de Obras de Arte Especiai
 const finalizar = async d => { d.st.arquivos['rascunho.json'] = d.st.editado.arq['rascunho.json']; return roda({ ...base, type: 3, data: { custom_id: 'prj:pub' }, message: { attachments: [{ filename: 'rascunho.json', url: 'https://cdn.test/rascunho.json' }] } }, d); };
 
 test('/projeto: registrado, só para Deputados e administração, abre o formulário', async () => {
-  const c = COMANDOS.find(x => x.name === 'projeto'); assert.deepEqual(c.options.map(o => o.name), ['tipo', 'formato', 'nitro', 'publico']);
+  const c = COMANDOS.find(x => x.name === 'projeto'); assert.deepEqual(c.options.map(o => o.name), ['tipo', 'formato', 'nitro', 'publico', 'assinatura']);
   const d = discord();
   const neg = await roda({ ...base, member: { roles: ['X'], user: { id: 'Z' } }, type: 2, data: { type: 1, name: 'projeto', options: [{ name: 'tipo', value: 'pl' }] } }, d);
   assert.match(neg.data.content, /Deputados/);
@@ -77,10 +82,10 @@ test('/projeto PDF privado: prévia com número seguinte do canal; Finalizar ent
   const d = discord([{ content: '**PROJETO DE LEI N° 006, DE 1 DE MAIO DE 2004**' }]);
   await roda(form('0:p:0', { ...CAMPOS, corpo: 'Art. 1º Fica X.' }), d);
   assert.match(d.st.editado.content, /PROJETO DE LEI N° 007, DE 20 DE DEZEMBRO DE 2006/); assert.equal(d.st.editado.components[0].components[0].label, 'Finalizar');
-  assert.deepEqual(Object.keys(d.st.editado.arq), ['previa_pl_n00720122006.pdf', 'rascunho.json']);
+  assert.deepEqual(Object.keys(d.st.editado.arq), ['previa_pl007_2006_souza.pdf', 'rascunho.json']);
   await finalizar(d);
   assert.ok(!d.st.enviado && !d.st.postados.length);
-  assert.match(d.st.editado.content, /pronto \(só você vê\)\. Texto para copiar:\n```\n<:assembleia:\d+> \*\*\| ASSEMBLEIA NACIONAL\*\*/); assert.deepEqual(Object.keys(d.st.editado.arq), ['pl_n00720122006.pdf']);
+  assert.match(d.st.editado.content, /pronto \(só você vê\)\. Texto para copiar:\n```\n<:assembleia:\d+> \*\*\| ASSEMBLEIA NACIONAL\*\*/); assert.deepEqual(Object.keys(d.st.editado.arq), ['pl007_2006_souza.pdf']);
 });
 
 test('/projeto mensagem: privado em partes para copiar (sem e com Nitro); público posta em mensagens de até 2.000', async () => {
@@ -90,6 +95,40 @@ test('/projeto mensagem: privado em partes para copiar (sem e com Nitro); públi
   assert.match(d.st.seguintes.at(-1).embeds[0].description, /\*MARIA SOUZA\*\nDeputada Federal — RS\n```$/);
   let d2 = discord(); await roda(form('0:m:1', CAMPOS), d2); await finalizar(d2); assert.ok(d2.st.seguintes.length < n);
   let d3 = discord(); await roda(form('1:a:1', CAMPOS), d3); await finalizar(d3);
-  assert.deepEqual(Object.keys(d3.st.enviado.arq), ['pl_n00120122006.pdf']); assert.ok([d3.st.enviado, ...d3.st.postados].every(x => x.content.length <= 2000));
+  assert.deepEqual(Object.keys(d3.st.enviado.arq), ['pl001_2006_souza.pdf']); assert.ok([d3.st.enviado, ...d3.st.postados].every(x => x.content.length <= 2000));
   assert.match(d3.st.editado.content, /publicado em <#CPROJ> em \d+ mensagem\(ns\), com o PDF/);
+});
+
+// ---- Layout igual ao modelo da Assembleia (pl007_2006_serraglio.pdf) ----
+const { tiraFundo, pngCinza } = new Function(SCRIPT + '; return { tiraFundo, pngCinza };')();
+const ASS = await (async () => { const w = 400, h = 150, d = new Uint8ClampedArray(w * h * 4); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const k = (y * w + x) * 4, tr = Math.abs(y - (60 + 30 * Math.sin(x / 25))) < 2.5 && x > 40 && x < 360, c = tr ? [20, 30, 110] : [240, 240, 240]; d[k] = c[0]; d[k + 1] = c[1]; d[k + 2] = c[2]; d[k + 3] = 255; } const r = tiraFundo(d, w, h); return pngCinza(r.alfa, r.w, r.h, r.tinta); })();
+const linhasPdf = (bytes, pag) => { const dir = mkdtempSync(join(tmpdir(), 'prj-')), arq = join(dir, 'p.pdf'); writeFileSync(arq, bytes); const h = execFileSync('pdftotext', ['-bbox', '-f', String(pag), '-l', String(pag), arq, '-']).toString(); const out = []; let ult = null; for (const m of h.matchAll(/xMin="([\d.]+)" yMin="([\d.]+)"[^>]*>([^<]*)</g)) { const y = Math.round(+m[2]); if (y !== ult) { out.push([Math.round(+m[1] * 10) / 10, +m[2], m[3]]); ult = y; } } return out; };
+let temPoppler = true; try { execFileSync('pdftotext', ['-v'], { stdio: 'ignore' }); } catch { temPoppler = false; }
+test('PDF no layout do modelo: título e autor centrados, ementa à direita, CAPÍTULO, alíneas, assinatura após os artigos e após a justificação', { skip: !temPoppler && 'sem pdftotext' }, async () => {
+  const { artigos } = artigosProjeto('CAPÍTULO I — DISPOSIÇÕES GERAIS\nArt. 1º Esta Lei disciplina X.\nArt. 2º Configura conflito:\nI — no período de seis meses:\na) prestar serviço a quem tenha relacionamento relevante em razão do exercício do cargo, direta ou indiretamente;\nCapítulo II — Disposições finais\nArt. 3º Esta Lei entra em vigor noventa dias após a data de sua publicação.', 'pl');
+  assert.deepEqual(artigos.filter(a => a.divisao).map(a => a.divisao), ['CAPÍTULO I — DISPOSIÇÕES GERAIS', 'CAPÍTULO II — DISPOSIÇÕES FINAIS']);
+  assert.match(mensagemProjeto({ tipo: 'pl', numero: 7, data: D, ementa: 'E.', autores: autoresDe('Osmar José Serraglio - PMDB/PR'), artigos, justificativa: [] }), /\*\*CAPÍTULO I — DISPOSIÇÕES GERAIS\*\*\n\n\*\*Art\. 1º\*\* Esta Lei/);
+  const bytes = await geraPdfProjeto({ tipo: 'pl', numero: 7, data: { dia: 28, mes: 6, ano: 2006 }, ementa: 'Dispõe sobre o conflito de interesses no exercício de cargo do Governo Federal.', autores: autoresDe('Osmar José Serraglio - PMDB/PR'), artigos, justificativa: ['Primeiro parágrafo.', 'Segundo parágrafo.'], assinatura: { alfaPng: ASS, tinta: [20, 30, 110] } });
+  const p1 = linhasPdf(bytes, 1), acha = t => p1.find(l => l[2] === t);
+  const perto = (v, alvo) => assert.ok(Math.abs(v - alvo) < 0.8, `${v} ≠ ${alvo}`);
+  perto(acha('PROJETO')[0], 216.2); perto(acha('PROJETO')[1], 79.1);
+  assert.ok(Math.abs(acha('(Do')[0] - 214.0) < 0.6); assert.equal(acha('Dispõe')[0], 312.4); assert.ok(Math.abs(acha('Dispõe')[1] - 144.4) < 0.8);
+  assert.equal(acha('A')[0], 162.4); assert.equal(p1.find(l => l[2] === 'a)')[0], 179.4); assert.equal(acha('Deputado')[0] > 150, true);
+  const p2 = linhasPdf(bytes, 2); assert.equal(p2[0][2], 'JUSTIFICAÇÃO'); assert.equal(p2[0][0], 268); assert.ok(p2.some(l => l[2] === 'Sala'));
+  const fim = p2.filter(l => l[2] === 'Deputado').at(-1); assert.ok(Math.abs(fim[0] - 241.1) < 0.6);   // bloco final deslocado como no modelo
+  assert.match(execFileSync('pdfimages', ['-list', '-'], { input: Buffer.from(bytes) }).toString(), /image|smask/);
+});
+
+test('/projeto com assinatura anexada: confere, mostra "Continuar" com a imagem e a leva até o PDF final', async () => {
+  const d = discord(); d.st.arquivos['ass.png'] = ASS;
+  const r = await roda({ ...base, type: 2, data: { type: 1, name: 'projeto', options: [{ name: 'tipo', value: 'pl' }, { name: 'assinatura', value: 'A1' }], resolved: { attachments: { A1: { url: 'https://cdn.test/ass.png', size: ASS.length, filename: 'ass.png' } } } } }, d);
+  assert.equal(r.type, 5); assert.match(d.st.editado.content, /Assinatura recebida/); assert.deepEqual(Object.keys(d.st.editado.arq), ['assinatura.png']);
+  assert.equal(d.st.editado.components[0].components[0].custom_id, 'prj:cont:pl:0:p:0');
+  const f2 = await roda({ ...base, type: 3, data: { custom_id: 'prj:cont:pl:0:p:0' } }, d); assert.equal(f2.type, 9);
+  d.st.arquivos['assinatura.png'] = ASS;
+  await roda({ ...form('0:p:0', { ...CAMPOS, corpo: 'Art. 1º Fica X.' }), message: { attachments: [{ filename: 'assinatura.png', url: 'https://cdn.test/assinatura.png' }] } }, d);
+  assert.deepEqual(Object.keys(d.st.editado.arq), ['previa_pl001_2006_souza.pdf', 'rascunho.json', 'assinatura.png']); assert.match(d.st.editado.content, /a que você anexou/);
+  d.st.arquivos['rascunho.json'] = d.st.editado.arq['rascunho.json'];
+  await roda({ ...base, type: 3, data: { custom_id: 'prj:pub' }, message: { attachments: [{ filename: 'rascunho.json', url: 'https://cdn.test/rascunho.json' }, { filename: 'assinatura.png', url: 'https://cdn.test/assinatura.png' }] } }, d);
+  assert.deepEqual(Object.keys(d.st.editado.arq), ['pl001_2006_souza.pdf']);
 });

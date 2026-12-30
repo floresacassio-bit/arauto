@@ -1,12 +1,13 @@
 // /projeto: formulário → prévia (PDF) só para o autor → Finalizar (padrão: só para ele copiar) ou Publicar (opção "publico").
 // Formato: PDF, mensagem de texto no modelo da Assembleia, ou os dois; a mensagem vem em partes de 2.000 (ou 4.000 com Nitro).
-// Sem banco: o rascunho viaja na própria prévia (rascunho.json), como no /ato.
+// Sem banco: o rascunho viaja na própria prévia (rascunho.json), como no /ato; a assinatura anexada vai junto (assinatura.png).
 import { dataRP } from '../tempo.js';
 import { lerPausa } from '../pausa.js';
 import { CARGOS_ADMIN } from '../config.js';
 import { limpa, numeroEDataManual, numeroEDataTxt } from '../atos/modelo.js';
 import { TIPOS_PROJ, tipoProjValido, tituloProjeto, arquivoProjeto, autoresDe, autoriaTxt, artigosProjeto, paragrafosJustificativa, numerosProjeto, mensagemProjeto, divide, LIMITE, EMOJI_ASSEMBLEIA } from './modelo.js';
 import { geraPdfProjeto } from './pdf.js';
+import { validaAssinaturaPronta, MAX_BYTES } from '../atos/assinatura.js';
 
 const API = 'https://discord.com/api/v10', enc = new TextEncoder();
 const json = o => new Response(JSON.stringify(o), { headers: { 'content-type': 'application/json' } });
@@ -57,7 +58,10 @@ async function numeroEData(env, api, canal, manual, tipo) {
   const usados = numerosProjeto(msgs, tipo), minimo = Number(env['PROJETOS_ULTIMO_' + tipo.toUpperCase()]) || 0;
   return { numero: manual.numero || Math.max(minimo, ...usados) + 1, data, repetido: !!(manual.numero && usados.has(manual.numero)), achou: usados.size > 0 || minimo > 0 };
 }
-const doc = (r, numero, data) => ({ tipo: r.tipo, numero, data, ementa: r.ementa, autores: r.autores, artigos: r.artigos, justificativa: r.justificativa });
+const doc = (r, numero, data, png) => ({ tipo: r.tipo, numero, data, ementa: r.ementa, autores: r.autores, artigos: r.artigos, justificativa: r.justificativa, assinatura: png ? validaAssinaturaPronta(png) : null });
+// Assinatura que veio na mensagem (assinatura.png), ou null
+const lerAssinatura = async (f, i) => { const a = anexo(i, 'assinatura.png'); if (!a) return null; const r = await f(a.url); if (!r.ok) throw new Error('Não consegui ler a assinatura (' + r.status + '). Use o comando de novo.'); return new Uint8Array(await r.arrayBuffer()); };
+const comPng = (lista, png) => png ? [...lista, { nome: 'assinatura.png', bytes: png, tipo: 'image/png' }] : lista;
 // Cabeçalho curto que acompanha o PDF
 const cabecalho = (r, numero, data) => [`${EMOJI_ASSEMBLEIA} **| ASSEMBLEIA NACIONAL**`, `-# Gabinete d${r.autores[0].fem ? 'a Deputada' : 'o Deputado'} ${r.autores[0].nome}`, '', `**${tituloProjeto(r.tipo, numero, data)}**`, `-# ${r.ementa}`, '', `**Autoria:** ${r.autores.map(autoriaTxt).join('; ')}`, '', '(EM ANEXO)'].join('\n');
 
@@ -76,23 +80,24 @@ async function lerRascunho(f, i) { const a = anexo(i, 'rascunho.json'); if (!a) 
 
 const BOTOES = (pub) => [{ type: 1, components: [{ type: 2, style: 3, label: pub ? 'Publicar' : 'Finalizar', custom_id: 'prj:pub' }, { type: 2, style: 2, label: 'Editar', custom_id: 'prj:edit' }, { type: 2, style: 1, label: 'Nº e data', custom_id: 'prj:nd' }, { type: 2, style: 4, label: 'Cancelar', custom_id: 'prj:can' }] }];
 
-async function previa(f, env, api, i, r) {
+async function previa(f, env, api, i, r, png) {
   const canal = env.PROJETOS_CANAL_ID || i.channel_id, { numero, data, repetido, achou } = await numeroEData(env, api, canal, r.manual || {}, r.tipo);
-  const pdf = await geraPdfProjeto(doc(r, numero, data)), fmt = r.formato || 'p';
+  const pdf = await geraPdfProjeto(doc(r, numero, data, png)), fmt = r.formato || 'p';
   const n = fmt === 'p' ? 0 : divide(mensagemProjeto(doc(r, numero, data)), LIMITE(r.nitro)).length;
   const texto = [`📄 **Prévia — ${tituloProjeto(r.tipo, numero, data)}**`, `*${r.ementa}*`, `Autoria: ${r.autores.map(autoriaTxt).join('; ')}`, '',
     `Formato: **${NOME_FORMATO[fmt]}**${n ? ` (${n} parte(s) de até ${LIMITE(r.nitro).toLocaleString('pt-BR')} caracteres, ${r.nitro ? 'com' : 'sem'} Nitro)` : ''}.`,
     r.publico ? `Ao **Publicar**, sai em <#${canal}> para todos.` : 'Ao **Finalizar**, você recebe o projeto pronto, só para você (nada sai no canal).',
     r.manual && (r.manual.numero || r.manual.data) ? `Número e data: **definidos por você** (${numeroEDataTxt(r.manual)}).` : `Número e data: **automáticos**${achou ? '' : ` (não achei projetos anteriores em <#${canal}>: confira o número no botão **Nº e data**)`}.`,
+    png ? 'Assinatura: **a que você anexou** (no PDF, sobre o nome do 1º autor).' : 'Assinatura: só o nome (para incluir a imagem, use a opção `assinatura` do comando).',
     ...(repetido ? [`⚠️ Já existe um(a) ${TIPOS_PROJ[r.tipo].nome.toLowerCase()} nº ${numero} em <#${canal}>.`] : []), ...r.avisos.map(a => '⚠️ ' + a)].join('\n').slice(0, 1900);
-  const x = await comArquivos(f, 'PATCH', interno(i), { content: texto, components: BOTOES(r.publico) }, [{ nome: 'previa_' + arquivoProjeto(r.tipo, numero, data), bytes: pdf, tipo: 'application/pdf' }, { nome: 'rascunho.json', bytes: enc.encode(JSON.stringify(r)), tipo: 'application/json' }]);
+  const x = await comArquivos(f, 'PATCH', interno(i), { content: texto, components: BOTOES(r.publico) }, comPng([{ nome: 'previa_' + arquivoProjeto(r.tipo, numero, data, r.autores), bytes: pdf, tipo: 'application/pdf' }, { nome: 'rascunho.json', bytes: enc.encode(JSON.stringify(r)), tipo: 'application/json' }], png));
   if (!x.ok) throw new Error('O Discord recusou a prévia: ' + x.status + ' ' + x.texto);
 }
 
 async function finaliza(f, env, api, i) {
   const r = await lerRascunho(f, i), canal = env.PROJETOS_CANAL_ID || i.channel_id, { numero, data } = await numeroEData(env, api, canal, r.manual || {}, r.tipo);
-  const titulo = tituloProjeto(r.tipo, numero, data), fmt = r.formato || 'p', d = doc(r, numero, data);
-  const arq = { nome: arquivoProjeto(r.tipo, numero, data), bytes: await geraPdfProjeto(d), tipo: 'application/pdf' }, cab = { Authorization: 'Bot ' + env.DISCORD_BOT_TOKEN };
+  const png = await lerAssinatura(f, i), titulo = tituloProjeto(r.tipo, numero, data), fmt = r.formato || 'p', d = doc(r, numero, data, png);
+  const arq = { nome: arquivoProjeto(r.tipo, numero, data, r.autores), bytes: await geraPdfProjeto(d), tipo: 'application/pdf' }, cab = { Authorization: 'Bot ' + env.DISCORD_BOT_TOKEN };
   const erroCanal = st => new Error(st === 403 || st === 404 ? `O bot não consegue enviar em <#${canal}> (${st}). Dê a ele "Ver canal", "Enviar mensagens" e "Anexar arquivos" nesse canal.` : 'O Discord recusou a publicação: ' + st);
   if (fmt === 'p') {
     const topo = cabecalho(r, numero, data);
@@ -123,21 +128,34 @@ async function finaliza(f, env, api, i) {
   }
 }
 
-export async function trataProjeto(i, env, ctx, f, api) {
+export async function trataProjeto(i, env, ctx, f, api, origem = '') {
   if (!podeProjeto(i.member, env)) return so_voce('Só Deputados e Deputadas (ou a administração) protocolam projetos.');
   const cid = String((i.data && i.data.custom_id) || ''), segue = fn => { ctx.waitUntil(fn().catch(async e => { console.error('arauto projeto', e && e.message); await patchJson(f, i, { content: '❌ ' + String((e && e.message) || 'Erro inesperado.').slice(0, 1800), components: [], attachments: [] }); })); };
   if (i.type === 2) {
     const op = n => (i.data.options || []).find(o => o.name === n), tipo = (op('tipo') && op('tipo').value) || 'pl';
     if (!tipoProjValido(tipo)) return so_voce('Tipo desconhecido.');
-    return json(formularioProjeto(tipo, { publico: op('publico') ? !!op('publico').value : false, formato: (op('formato') && op('formato').value) || 'p', nitro: op('nitro') ? !!op('nitro').value : false }));
+    const o = { publico: op('publico') ? !!op('publico').value : false, formato: (op('formato') && op('formato').value) || 'p', nitro: op('nitro') ? !!op('nitro').value : false };
+    const idAnexo = op('assinatura') && op('assinatura').value, a = idAnexo && i.data.resolved && i.data.resolved.attachments && i.data.resolved.attachments[idAnexo];
+    if (!idAnexo) return json(formularioProjeto(tipo, o));
+    if (!a) return so_voce('Não consegui ler o arquivo da assinatura. Anexe de novo.');
+    if (a.size > MAX_BYTES) return so_voce(`Esse arquivo é grande demais para ser a "assinatura pronta". Abra ${origem}/assinatura, solte a imagem lá, baixe a assinatura pronta e anexe esse arquivo.`);
+    segue(async () => {   // confere a assinatura e devolve "Continuar" com ela junto (o formulário não pode abrir depois de uma espera)
+      const r = await f(a.url); if (!r.ok) throw new Error('Não consegui baixar a imagem enviada (' + r.status + '). Tente anexar de novo.');
+      const bytes = new Uint8Array(await r.arrayBuffer()), ass = validaAssinaturaPronta(bytes, origem);
+      const cont = { type: 2, style: 3, label: 'Continuar', custom_id: `prj:cont:${tipo}:${opcoesId(o.publico, o.formato, o.nitro)}` }, can = { type: 2, style: 4, label: 'Cancelar', custom_id: 'prj:can' };
+      const x = await comArquivos(f, 'PATCH', interno(i), { content: `✅ Assinatura recebida (${ass.w}×${ass.h}). Clique em **Continuar** para preencher o(a) **${TIPOS_PROJ[tipo].nome}**.`, components: [{ type: 1, components: [cont, can] }] }, [{ nome: 'assinatura.png', bytes, tipo: 'image/png' }]);
+      if (!x.ok) throw new Error('O Discord recusou a mensagem: ' + x.status);
+    });
+    return json({ type: 5, data: { flags: 64 } });
   }
+  if (i.type === 3 && cid.startsWith('prj:cont:')) { const [, , tipo, ...ro] = cid.split(':'); return tipoProjValido(tipo) ? json(formularioProjeto(tipo, leOpcoes(ro))) : so_voce('Tipo desconhecido.'); }
   if (i.type === 5 && cid.startsWith('prj:form:')) {
     const [, , tipo, ...ro] = cid.split(':'), o = leOpcoes(ro);
     if (!tipoProjValido(tipo)) return so_voce('Tipo desconhecido. Use /projeto de novo.');
     const entrada = { ementa: valorDe(i, 'ementa'), autores: valorDe(i, 'autores'), corpo: valorDe(i, 'corpo'), justificativa: valorDe(i, 'justificativa'), numdata: valorDe(i, 'numdata') };
     let r; try { r = montaRascunhoProjeto(entrada, tipo, apelidoDe(i)); } catch (e) { return so_voce('❌ ' + e.message); }
     Object.assign(r, o);
-    segue(() => previa(f, env, api, i, r));
+    segue(async () => { const png = await lerAssinatura(f, i); if (png) validaAssinaturaPronta(png, origem); await previa(f, env, api, i, r, png); });
     return json({ type: i.message ? 6 : 5, data: i.message ? undefined : { flags: 64 } });
   }
   if (i.type === 3 && cid === 'prj:can') return json({ type: 7, data: { content: 'Cancelado. Nada foi publicado.', components: [], attachments: [] } });
@@ -150,7 +168,7 @@ export async function trataProjeto(i, env, ctx, f, api) {
   if (i.type === 5 && cid === 'prj:ndform') {
     const num = limpa(valorDe(i, 'numero')), dat = limpa(valorDe(i, 'data')), m = numeroEDataManual([num, dat].filter(Boolean).join(', '));
     if (m.erro) return so_voce('❌ ' + m.erro);
-    segue(async () => { const r = await lerRascunho(f, i); r.manual = m; r.entrada.numdata = numeroEDataTxt(m); await previa(f, env, api, i, r); });
+    segue(async () => { const r = await lerRascunho(f, i); r.manual = m; r.entrada.numdata = numeroEDataTxt(m); await previa(f, env, api, i, r, await lerAssinatura(f, i)); });
     return json({ type: 6 });
   }
   return so_voce('Comando não reconhecido.');

@@ -10,7 +10,7 @@ const TAM = 15, LINHA = 24;                                  // corpo: 15 pt, li
 const PRETO = [0, 0, 0], TEXTO = [0x0f / 255, 0x11 / 255, 0x15 / 255], VERMELHO = [1, 0, 0];
 
 // Quebra em linhas de palavras; cada palavra leva a sua fonte (negrito só no começo) e `cola` quando vem grudada na anterior (ex.: a vírgula)
-export function quebra(partes, s, larg1, largN) {
+export function quebra(partes, s, larg1, largN, folga = 4) {
   const palavras = []; let fimEspaco = true;
   for (const { t, f } of partes) for (const w of limpaTexto(t).split(/(\s+)/)) {
     if (!w) continue;
@@ -20,7 +20,7 @@ export function quebra(partes, s, larg1, largN) {
   const blocos = [];
   for (const p of palavras) { if (p.cola && blocos.length) blocos[blocos.length - 1].push(p); else blocos.push([p]); }
   const linhas = []; let cur = [], usada = 0;
-  const limite = () => (linhas.length ? largN : larg1) + 4;   // 4 pt de folga: o Word também aperta um pouco os espaços
+  const limite = () => (linhas.length ? largN : larg1) + folga;   // 4 pt de folga nos atos: o Word também aperta um pouco os espaços
   for (const b of blocos) {
     const w = b.reduce((a, p) => a + largura(p.f, p.w, s), 0), sp = cur.length ? largura(cur[cur.length - 1].f, ' ', s) : 0;
     if (cur.length && usada + sp + w > limite()) { linhas.push(cur); cur = []; usada = 0; }
@@ -35,7 +35,7 @@ export function quebra(partes, s, larg1, largN) {
 const imagemIndexada = (pdf, indicePng, alfaPng) => { const i = pngCru(indicePng), m = pngCru(alfaPng); return pdf.imagem({ w: i.w, h: i.h, paleta: i.plte, dados: i.dados, mascara: { w: m.w, h: m.h, dados: m.dados } }); };
 // Zeros em RunLengthDecode (128 por par de bytes): a base de cor única da assinatura quase não ocupa espaço
 const zerosRL = n => { const pares = Math.ceil(n / 128), o = new Uint8Array(pares * 2 + 1); for (let k = 0; k < pares; k++) { o[k * 2] = 129; o[k * 2 + 1] = 0; } o[pares * 2] = 128; return o; };
-const imagemTinta = (pdf, { alfaPng, tinta }) => { const m = pngCru(alfaPng); const r = pdf.imagem({ w: m.w, h: m.h, paleta: Uint8Array.from(tinta.map(v => Math.max(0, Math.min(255, v)))), dados: zerosRL(m.w * m.h), filtro: 'RunLengthDecode', preditor: false, mascara: { w: m.w, h: m.h, dados: m.dados } }); return { ...r, w: m.w, h: m.h }; };
+export const imagemTinta = (pdf, { alfaPng, tinta }) => { const m = pngCru(alfaPng); const r = pdf.imagem({ w: m.w, h: m.h, paleta: Uint8Array.from(tinta.map(v => Math.max(0, Math.min(255, v)))), dados: zerosRL(m.w * m.h), filtro: 'RunLengthDecode', preditor: false, mascara: { w: m.w, h: m.h, dados: m.dados } }); return { ...r, w: m.w, h: m.h }; };
 
 export async function geraPdf(ato) {
   const ass = ato.assinante, pdf = novoPdf({ titulo: `${TIPOS[ato.tipo].nome} nº ${String(ato.numero).padStart(2, '0')}`, autor: ass.nome });
