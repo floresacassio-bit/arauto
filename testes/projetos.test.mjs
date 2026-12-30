@@ -50,7 +50,7 @@ function discord(canalMsgs = []) {
   const st = { editado: null, enviado: null, postados: [], seguintes: [], arquivos: {} };
   const f = async (url, op = {}) => {
     const u = new URL(url), p = u.pathname.replace('/api/v10', ''), m = op.method || 'GET';
-    if (op.body instanceof FormData) { const pj = JSON.parse(op.body.get('payload_json')), arq = {}; for (const [k, v] of op.body.entries()) if (k.startsWith('files[')) arq[v.name] = Buffer.from(await v.arrayBuffer()); if (m === 'PATCH') st.editado = { ...pj, arq }; else st.enviado = { ...pj, arq, p }; return new Response('{}'); }
+    if (op.body instanceof FormData) { const pj = JSON.parse(op.body.get('payload_json')), arq = {}; for (const [k, v] of op.body.entries()) if (k.startsWith('files[')) arq[v.name] = Buffer.from(await v.arrayBuffer()); if (m === 'PATCH') st.editado = { ...pj, arq }; else if (/\/webhooks\/BOT\/T$/.test(p)) st.reabrir = { ...pj, arq }; else st.enviado = { ...pj, arq, p }; return new Response('{}'); }
     if (m === 'PATCH') { st.editado = JSON.parse(op.body); return new Response('{}'); }
     if (m === 'POST' && /\/webhooks\/BOT\/T$/.test(p)) { st.seguintes.push(JSON.parse(op.body)); return new Response('{}'); }
     if (m === 'POST' && /\/channels\/CPROJ\/messages$/.test(p)) { st.postados.push(JSON.parse(op.body)); return new Response('{}'); }
@@ -144,4 +144,44 @@ test('divulgação no Discord: idêntica ao modelo da Assembleia (Serraglio), co
   assert.match(t, /\*\*Coautor\(es\):\*\* Dep\. Paulo Silva \(PDT\/SP\)/); assert.match(t, /📓  \(X\) Outro: Projeto de Lei Complementar \(PLP\)/); assert.match(t, /🟢 \(X\) Sim\n🔴 \(  \) Não/);
   assert.match(t, /Maria do Rosário\n-# <:assembleia:\d+> Deputada Federal pelo Rio Grande do Sul\nPaulo Silva\n-# <:assembleia:\d+> Deputado Federal por São Paulo$/);
   assert.match(divulgacaoProjeto({ tipo: 'pec', numero: 1, data: D6, ementa: em, autores: autoresDe('X - PT/SP') }), /# ``PROPOSTA DE EMENDA À CONSTITUIÇÃO Nº 001\/2006``[\s\S]*🔖  \(X\)/);
+});
+
+test('texto sem "Art.": cada linha vira um artigo, com incisos, parágrafos e alíneas no artigo de cima', () => {
+  const { artigos } = artigosProjeto('Fica proibido o uso de X:\nI - em escolas;\nII - em hospitais, observado o seguinte:\na) nos horários de visita;\nA multa será de cem reais.\nParágrafo único. Dobra na reincidência.', 'pl');
+  assert.deepEqual(artigos.map(a => [a.texto, a.extras.length]), [['Fica proibido o uso de X:', 3], ['A multa será de cem reais.', 1], ['Esta lei entra em vigor na data de sua publicação.', 0]]);
+  const com = artigosProjeto('Art. 1º Fica proibido\no uso de X.', 'pl').artigos; assert.equal(com[0].texto, 'Fica proibido o uso de X.');   // com "Art.", a linha continua o artigo
+});
+
+test('/projeto "Mais texto": acrescenta blocos além dos 4.000 caracteres, corrige ou tira o último, e Editar não perde os blocos', async () => {
+  const d = discord(); await roda(form('0:p:0:0', { ...CAMPOS, corpo: 'Art. 1º Primeiro.' }), d);
+  assert.deepEqual(d.st.editado.components[0].components.map(c => c.custom_id), ['prj:pub', 'prj:edit', 'prj:mais', 'prj:nd', 'prj:can']);
+  const msg = () => { d.st.arquivos['rascunho.json'] = d.st.editado.arq['rascunho.json']; return { attachments: [{ filename: 'rascunho.json', url: 'https://cdn.test/rascunho.json' }] }; };
+  const rasc = () => JSON.parse(d.st.editado.arq['rascunho.json']);
+  let m = await roda({ ...base, type: 3, data: { custom_id: 'prj:mais' }, message: msg() }, d); assert.equal(m.data.components.length, 1);
+  await roda({ ...base, type: 5, data: { custom_id: 'prj:maisform', components: comp({ novo: 'Art. 2º ' + 'x'.repeat(3900) }) }, message: msg() }, d);
+  await roda({ ...base, type: 5, data: { custom_id: 'prj:maisform', components: comp({ novo: 'Art. 3º Terceiro.' }) }, message: msg() }, d);
+  assert.equal(rasc().artigos.length, 4); assert.match(d.st.editado.content, /3 blocos/);
+  m = await roda({ ...base, type: 3, data: { custom_id: 'prj:mais' }, message: msg() }, d); assert.equal(m.data.components[0].components[0].value, 'Art. 3º Terceiro.');
+  await roda({ ...base, type: 5, data: { custom_id: 'prj:maisform', components: comp({ ultimo: '', novo: '' }) }, message: msg() }, d);   // apagou o último
+  assert.equal(rasc().artigos.length, 3);
+  await roda({ ...form('0:p:0:0', { ...CAMPOS, corpo: 'Art. 1º Primeiro corrigido.' }), message: msg() }, d);
+  assert.equal(rasc().artigos[0].texto, 'Primeiro corrigido.'); assert.equal(rasc().artigos.length, 3);
+});
+
+test('autoria: "Dep.", "Deputado Federal", "(PARTIDO/UF)" e ";" não saem dobrados nem perdidos', () => {
+  const casos = { 'Dep. Renan Calheiros (PMDB/AL)': ['Renan Calheiros', 'PMDB', 'AL', false], 'Dep. Dep. Renan Calheiros (PMDB/AL)': ['Renan Calheiros', 'PMDB', 'AL', false], 'Deputado Federal Osmar Serraglio - PMDB/PR': ['Osmar Serraglio', 'PMDB', 'PR', false], 'Dep.ª Luiza Erundina, PSB-SP': ['Luiza Erundina', 'PSB', 'SP', true], 'Renan Calheiros PMDB/AL': ['Renan Calheiros', 'PMDB', 'AL', false], 'Jandira Feghali (PC do B/RJ)': ['Jandira Feghali', 'PCdoB', 'RJ', false], 'Depieri Souza - PT/SP': ['Depieri Souza', 'PT', 'SP', false] };
+  for (const [t, [nome, partido, uf, fem]] of Object.entries(casos)) assert.deepEqual(autoresDe(t)[0], { nome, partido, uf, fem }, t);
+  assert.equal(autoresDe('Ana - PT/SP; Dep. Beto (PSDB/MG)').length, 2);
+  const t = divulgacaoProjeto({ tipo: 'pl', numero: 1, data: D, ementa: 'E.', autores: autoresDe('Dep. Renan Calheiros (PMDB/AL)') });
+  assert.match(t, /\*\*Autor\(a\):\*\* Dep\. Renan Calheiros \(PMDB\/AL\)\n/); assert.match(t, /Deputado Federal por Alagoas/);
+});
+
+test('depois de Finalizar: mensagem só para o autor com o rascunho e "Reabrir prévia", que traz a prévia de volta', async () => {
+  const d = discord(); await roda(form('0:p:0:0', { ...CAMPOS, corpo: 'Art. 1º Fica X.' }), d);
+  d.st.arquivos['rascunho.json'] = d.st.editado.arq['rascunho.json'];
+  const msg = { attachments: [{ filename: 'rascunho.json', url: 'https://cdn.test/rascunho.json' }] };
+  await roda({ ...base, type: 3, data: { custom_id: 'prj:pub' }, message: msg }, d);
+  assert.equal(d.st.reabrir.flags, 64); assert.deepEqual(Object.keys(d.st.reabrir.arq), ['rascunho.json']); assert.equal(d.st.reabrir.components[0].components[0].custom_id, 'prj:reabre');
+  d.st.editado = null; const r = await roda({ ...base, type: 3, data: { custom_id: 'prj:reabre' }, message: msg }, d);
+  assert.equal(r.type, 6); assert.match(d.st.editado.content, /prévia \(só você vê\)/); assert.equal(d.st.editado.components[0].components[0].custom_id, 'prj:pub');
 });

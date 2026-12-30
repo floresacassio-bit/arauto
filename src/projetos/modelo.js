@@ -1,7 +1,7 @@
 // Projetos do Legislativo (/projeto): projeto de lei, de lei complementar e proposta de emenda à Constituição.
 // Regras de texto, numeração e o texto em mensagem no modelo da Assembleia. Nada aqui chama o Discord.
 import { extensoRP } from '../tempo.js';
-import { limpa, artigosDe, divide, LIMITE } from '../atos/modelo.js';
+import { limpa, artigosDe, temArtigos, divide, LIMITE } from '../atos/modelo.js';
 export { divide, LIMITE };
 
 export const EMOJI_ASSEMBLEIA = '<:assembleia:1553844991690805419>', EMOJI_BRASAO_RFB = '<:Braso_Armas_Brasil:1542620191136026634>';
@@ -26,12 +26,18 @@ export const tituloPdf = (tipo, numero, data) => `${TIPOS_PROJ[tipo].maiusc} Nº
 export const doAutor = autores => { const a = autores[0]; return `(${a.fem ? 'Da Sra.' : 'Do Sr.'} ${a.nome.toUpperCase()}${autores.length > 1 ? ' e outros' : ''})`; };
 
 // Autores: uma pessoa por linha, "Nome - PARTIDO/UF" (ou "Nome — PARTIDO / UF"). "Deputada" no começo deixa no feminino.
+// Autoria, um por linha (ou separados por ";"). Aceita "Nome - PARTIDO/UF", "Nome (PARTIDO/UF)", "Nome, PARTIDO-UF", "Nome PARTIDO/UF",
+// com ou sem "Dep.", "Deputado(a)", "Deputado Federal", "Sr./Sra." na frente (o bot já põe o tratamento; não sai dobrado).
+const SIGLAS_UF = new Set('AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO'.split(' '));
+const TRATAMENTO = /^(?:(deputad[oa])(?:\s*\(a\))?(?:\s+federal)?(?=\s|$)|dep(?:\.\s*|\s+)(ª\s*|a\.?\s+)?(?:federal\s+)?|(sra?)(?:\.\s*|\s+)|exm[oa](?:\.\s*|\s+))\s*/i;   // exige ponto ou espaço: "Depieri" e "Srinivas" ficam inteiros
 export function autoresDe(txt, padrao = '') {
-  const linhas = limpa(txt || padrao).split('\n').map(l => l.trim()).filter(Boolean);
+  const linhas = limpa(txt || padrao).split(/\n|;/).map(l => l.trim()).filter(Boolean);
   return linhas.map(l => {
-    let fem = /^deputada\b/i.test(l); l = l.replace(/^deputad[oa]\s*(\(a\))?\s*/i, '');
-    const m = /^(.+?)\s*(?:\s[-–—]\s|,\s)\s*([A-Za-zÀ-ú]+)\s*\/\s*([A-Za-z]{2})\s*$/.exec(l);
-    return m ? { nome: m[1].trim(), partido: m[2].toUpperCase(), uf: m[3].toUpperCase(), fem } : { nome: l, partido: '', uf: '', fem };
+    let fem = false, m;
+    while ((m = TRATAMENTO.exec(l)) && m[0]) { if (/deputada/i.test(m[0]) || m[2] || /^sra/i.test(m[0])) fem = true; l = l.slice(m[0].length).trim(); }
+    const p = /^(.+?)[\s,]*(?:[-–—]\s*)?\(?\s*([A-Za-zÀ-ú]+(?:\s?do\s?B)?)\s*[\/\-–—]\s*([A-Za-z]{2})\s*\)?\.?\s*$/.exec(l);
+    if (p && SIGLAS_UF.has(p[3].toUpperCase())) return { nome: p[1].replace(/[\s,\-–—]+$/, '').trim(), partido: p[2].replace(/\s/g, '').toUpperCase().replace('PCDOB', 'PCdoB'), uf: p[3].toUpperCase(), fem };
+    return { nome: l.replace(/\s*\(\s*\)\s*$/, ''), partido: '', uf: '', fem };
   });
 }
 const titulo = a => a.fem ? 'Deputada' : 'Deputado';
@@ -44,7 +50,8 @@ export const ehDivisao = l => /^(t[íi]tulo|cap[íi]tulo|se[çc][ãa]o|subse[çc
 export function artigosProjeto(corpo, tipo) {
   const itens = [];
   let bloco = [];
-  const fecha = () => { if (bloco.length) itens.push(...artigosDe(bloco.join('\n'))); bloco = []; };
+  const semMarca = !temArtigos(corpo);   // vale para o texto todo, não para cada capítulo
+  const fecha = () => { if (bloco.length) itens.push(...artigosDe(bloco.join('\n'), { semMarca })); bloco = []; };
   for (const l of limpa(corpo).split('\n')) { if (ehDivisao(l)) { fecha(); itens.push({ divisao: l.trim().toUpperCase() }); } else bloco.push(l); }
   fecha();
   const arts = itens;
