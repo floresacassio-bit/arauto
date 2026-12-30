@@ -26,12 +26,18 @@ export const tituloPdf = (tipo, numero, data) => `${TIPOS_PROJ[tipo].maiusc} Nº
 export const doAutor = autores => { const a = autores[0]; return `(${a.fem ? 'Da Sra.' : 'Do Sr.'} ${a.nome.toUpperCase()}${autores.length > 1 ? ' e outros' : ''})`; };
 
 // Autores: uma pessoa por linha, "Nome - PARTIDO/UF" (ou "Nome — PARTIDO / UF"). "Deputada" no começo deixa no feminino.
+// Autoria, um por linha (ou separados por ";"). Aceita "Nome - PARTIDO/UF", "Nome (PARTIDO/UF)", "Nome, PARTIDO-UF", "Nome PARTIDO/UF",
+// com ou sem "Dep.", "Deputado(a)", "Deputado Federal", "Sr./Sra." na frente (o bot já põe o tratamento; não sai dobrado).
+const SIGLAS_UF = new Set('AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO'.split(' '));
+const TRATAMENTO = /^(?:(deputad[oa])(?:\s*\(a\))?(?:\s+federal)?(?=\s|$)|dep(?:\.\s*|\s+)(ª\s*|a\.?\s+)?(?:federal\s+)?|(sra?)(?:\.\s*|\s+)|exm[oa](?:\.\s*|\s+))\s*/i;   // exige ponto ou espaço: "Depieri" e "Srinivas" ficam inteiros
 export function autoresDe(txt, padrao = '') {
-  const linhas = limpa(txt || padrao).split('\n').map(l => l.trim()).filter(Boolean);
+  const linhas = limpa(txt || padrao).split(/\n|;/).map(l => l.trim()).filter(Boolean);
   return linhas.map(l => {
-    let fem = /^deputada\b/i.test(l); l = l.replace(/^deputad[oa]\s*(\(a\))?\s*/i, '');
-    const m = /^(.+?)\s*(?:\s[-–—]\s|,\s)\s*([A-Za-zÀ-ú]+)\s*\/\s*([A-Za-z]{2})\s*$/.exec(l);
-    return m ? { nome: m[1].trim(), partido: m[2].toUpperCase(), uf: m[3].toUpperCase(), fem } : { nome: l, partido: '', uf: '', fem };
+    let fem = false, m;
+    while ((m = TRATAMENTO.exec(l)) && m[0]) { if (/deputada/i.test(m[0]) || m[2] || /^sra/i.test(m[0])) fem = true; l = l.slice(m[0].length).trim(); }
+    const p = /^(.+?)[\s,]*(?:[-–—]\s*)?\(?\s*([A-Za-zÀ-ú]+(?:\s?do\s?B)?)\s*[\/\-–—]\s*([A-Za-z]{2})\s*\)?\.?\s*$/.exec(l);
+    if (p && SIGLAS_UF.has(p[3].toUpperCase())) return { nome: p[1].replace(/[\s,\-–—]+$/, '').trim(), partido: p[2].replace(/\s/g, '').toUpperCase().replace('PCDOB', 'PCdoB'), uf: p[3].toUpperCase(), fem };
+    return { nome: l.replace(/\s*\(\s*\)\s*$/, ''), partido: '', uf: '', fem };
   });
 }
 const titulo = a => a.fem ? 'Deputada' : 'Deputado';

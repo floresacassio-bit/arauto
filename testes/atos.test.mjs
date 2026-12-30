@@ -98,7 +98,7 @@ function discord({ canalMsgs = [], envio = 200 } = {}) {
   const st = { chamadas: [], editado: null, enviado: null, arquivos: {} };
   const f = async (url, op = {}) => {
     const u = new URL(url), p = u.pathname.replace('/api/v10', ''), m = op.method || 'GET'; st.chamadas.push([m, p]);
-    if (op.body instanceof FormData) { const pj = JSON.parse(op.body.get('payload_json')); const arq = {}; for (const [k, v] of op.body.entries()) if (k.startsWith('files[')) arq[v.name] = Buffer.from(await v.arrayBuffer()); if (m === 'PATCH') st.editado = { ...pj, arq }; else { st.enviado = { ...pj, arq, p }; if (envio !== 200) return new Response('{"message":"Missing Access"}', { status: envio }); } return new Response('{}'); }
+    if (op.body instanceof FormData) { const pj = JSON.parse(op.body.get('payload_json')); const arq = {}; for (const [k, v] of op.body.entries()) if (k.startsWith('files[')) arq[v.name] = Buffer.from(await v.arrayBuffer()); if (m === 'PATCH') st.editado = { ...pj, arq }; else if (/\/webhooks\/BOT\/T$/.test(p)) st.reabrir = { ...pj, arq }; else { st.enviado = { ...pj, arq, p }; if (envio !== 200) return new Response('{"message":"Missing Access"}', { status: envio }); } return new Response('{}'); }
     if (m === 'PATCH') { st.editado = JSON.parse(op.body); return new Response('{}'); }
     if (m === 'POST' && /\/webhooks\/BOT\/T$/.test(p)) { (st.seguintes ||= []).push(JSON.parse(op.body)); return new Response('{}'); }
     if (m === 'POST' && /\/channels\/CATOS\/messages$/.test(p)) { (st.postados ||= []).push(JSON.parse(op.body)); return new Response('{}'); }
@@ -456,4 +456,14 @@ test('/ato "Mais texto": continua o texto em outro bloco e o ato passa a ter os 
   await roda({ ...base, type: 5, data: { custom_id: 'ato:maisform', components: [{ type: 1, components: [{ type: 4, custom_id: 'novo', value: 'Art. 2º Segundo.\nI - item;' }] }] }, message: msg() }, d);
   const r = JSON.parse(d.st.editado.arq['rascunho.json']); assert.deepEqual(r.ato.artigos.map(a => a.texto).slice(0, 2), ['Primeiro.', 'Segundo.']); assert.equal(r.ato.artigos[1].extras[0], 'I - item;');
   assert.match(d.st.editado.content, /2 blocos/);
+});
+
+test('/ato depois de Finalizar: "Reabrir prévia" traz a prévia de volta com o mesmo texto', async () => {
+  const d = discord(); await roda(formEnviado({ ementa: 'Dispõe sobre X.', fundamento: '', corpo: 'Art. 1º Primeiro.', assinam: '' }), d);
+  d.st.arquivos['rascunho.json'] = d.st.editado.arq['rascunho.json'];
+  const msg = { attachments: [{ filename: 'rascunho.json', url: 'https://cdn.test/rascunho.json' }] };
+  await roda({ ...base, type: 3, data: { custom_id: 'ato:pub' }, message: msg }, d);
+  assert.equal(d.st.reabrir.components[0].components[0].custom_id, 'ato:reabre'); assert.ok(d.st.reabrir.arq['rascunho.json']);
+  const r = await roda({ ...base, type: 3, data: { custom_id: 'ato:reabre' }, message: msg }, d);
+  assert.equal(r.type, 6); assert.match(d.st.editado.content, /Prévia/); assert.equal(d.st.editado.components[0].components[2].custom_id, 'ato:mais');
 });

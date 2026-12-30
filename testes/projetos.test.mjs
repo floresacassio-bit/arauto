@@ -50,7 +50,7 @@ function discord(canalMsgs = []) {
   const st = { editado: null, enviado: null, postados: [], seguintes: [], arquivos: {} };
   const f = async (url, op = {}) => {
     const u = new URL(url), p = u.pathname.replace('/api/v10', ''), m = op.method || 'GET';
-    if (op.body instanceof FormData) { const pj = JSON.parse(op.body.get('payload_json')), arq = {}; for (const [k, v] of op.body.entries()) if (k.startsWith('files[')) arq[v.name] = Buffer.from(await v.arrayBuffer()); if (m === 'PATCH') st.editado = { ...pj, arq }; else st.enviado = { ...pj, arq, p }; return new Response('{}'); }
+    if (op.body instanceof FormData) { const pj = JSON.parse(op.body.get('payload_json')), arq = {}; for (const [k, v] of op.body.entries()) if (k.startsWith('files[')) arq[v.name] = Buffer.from(await v.arrayBuffer()); if (m === 'PATCH') st.editado = { ...pj, arq }; else if (/\/webhooks\/BOT\/T$/.test(p)) st.reabrir = { ...pj, arq }; else st.enviado = { ...pj, arq, p }; return new Response('{}'); }
     if (m === 'PATCH') { st.editado = JSON.parse(op.body); return new Response('{}'); }
     if (m === 'POST' && /\/webhooks\/BOT\/T$/.test(p)) { st.seguintes.push(JSON.parse(op.body)); return new Response('{}'); }
     if (m === 'POST' && /\/channels\/CPROJ\/messages$/.test(p)) { st.postados.push(JSON.parse(op.body)); return new Response('{}'); }
@@ -166,4 +166,22 @@ test('/projeto "Mais texto": acrescenta blocos além dos 4.000 caracteres, corri
   assert.equal(rasc().artigos.length, 3);
   await roda({ ...form('0:p:0:0', { ...CAMPOS, corpo: 'Art. 1º Primeiro corrigido.' }), message: msg() }, d);
   assert.equal(rasc().artigos[0].texto, 'Primeiro corrigido.'); assert.equal(rasc().artigos.length, 3);
+});
+
+test('autoria: "Dep.", "Deputado Federal", "(PARTIDO/UF)" e ";" não saem dobrados nem perdidos', () => {
+  const casos = { 'Dep. Renan Calheiros (PMDB/AL)': ['Renan Calheiros', 'PMDB', 'AL', false], 'Dep. Dep. Renan Calheiros (PMDB/AL)': ['Renan Calheiros', 'PMDB', 'AL', false], 'Deputado Federal Osmar Serraglio - PMDB/PR': ['Osmar Serraglio', 'PMDB', 'PR', false], 'Dep.ª Luiza Erundina, PSB-SP': ['Luiza Erundina', 'PSB', 'SP', true], 'Renan Calheiros PMDB/AL': ['Renan Calheiros', 'PMDB', 'AL', false], 'Jandira Feghali (PC do B/RJ)': ['Jandira Feghali', 'PCdoB', 'RJ', false], 'Depieri Souza - PT/SP': ['Depieri Souza', 'PT', 'SP', false] };
+  for (const [t, [nome, partido, uf, fem]] of Object.entries(casos)) assert.deepEqual(autoresDe(t)[0], { nome, partido, uf, fem }, t);
+  assert.equal(autoresDe('Ana - PT/SP; Dep. Beto (PSDB/MG)').length, 2);
+  const t = divulgacaoProjeto({ tipo: 'pl', numero: 1, data: D, ementa: 'E.', autores: autoresDe('Dep. Renan Calheiros (PMDB/AL)') });
+  assert.match(t, /\*\*Autor\(a\):\*\* Dep\. Renan Calheiros \(PMDB\/AL\)\n/); assert.match(t, /Deputado Federal por Alagoas/);
+});
+
+test('depois de Finalizar: mensagem só para o autor com o rascunho e "Reabrir prévia", que traz a prévia de volta', async () => {
+  const d = discord(); await roda(form('0:p:0:0', { ...CAMPOS, corpo: 'Art. 1º Fica X.' }), d);
+  d.st.arquivos['rascunho.json'] = d.st.editado.arq['rascunho.json'];
+  const msg = { attachments: [{ filename: 'rascunho.json', url: 'https://cdn.test/rascunho.json' }] };
+  await roda({ ...base, type: 3, data: { custom_id: 'prj:pub' }, message: msg }, d);
+  assert.equal(d.st.reabrir.flags, 64); assert.deepEqual(Object.keys(d.st.reabrir.arq), ['rascunho.json']); assert.equal(d.st.reabrir.components[0].components[0].custom_id, 'prj:reabre');
+  d.st.editado = null; const r = await roda({ ...base, type: 3, data: { custom_id: 'prj:reabre' }, message: msg }, d);
+  assert.equal(r.type, 6); assert.match(d.st.editado.content, /prévia \(só você vê\)/); assert.equal(d.st.editado.components[0].components[0].custom_id, 'prj:pub');
 });

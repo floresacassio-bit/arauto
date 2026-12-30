@@ -158,6 +158,14 @@ async function mandaPartes(f, i, partes) {
 
 const erroEfemero = (f, i, msg) => patchJson(f, i, { content: '❌ ' + String(msg).slice(0, 1800), components: [], attachments: [] });
 
+// Depois de finalizar: guarda o rascunho numa mensagem só para o autor, com o botão de reabrir a prévia (o texto não se perde)
+async function reabrivel(f, i) {
+  const rasc = await lerRascunho(f, i), png = rasc.assinante && rasc.assinante.imagem ? await lerAssinatura(f, i) : null;
+  const arquivos = [{ nome: 'rascunho.json', bytes: enc.encode(JSON.stringify(rasc)), tipo: 'application/json' }];
+  if (png) arquivos.push({ nome: 'assinatura.png', bytes: png, tipo: 'image/png' });
+  await comArquivos(f, 'POST', `${API}/webhooks/${i.application_id}/${i.token}`, { flags: 64, content: '-# Achou um erro? **Reabrir prévia** traz de volta tudo o que você escreveu, para corrigir e gerar de novo.', components: botoes({ type: 2, style: 2, label: 'Reabrir prévia', custom_id: 'ato:reabre' }) }, arquivos);
+}
+
 async function publica(f, env, api, i) {
   const rasc = await lerRascunho(f, i), png = rasc.assinante && rasc.assinante.imagem ? await lerAssinatura(f, i) : null, canal = env.ATOS_CANAL_ID || i.channel_id;
   const { numero, data } = await numeroEData(env, api, canal, rasc.manual || {}, rasc.tipo);
@@ -239,7 +247,7 @@ export async function trataAto(i, env, ctx, f, api, origem = '') {
     return json({ type: i.message ? 6 : 5, data: i.message ? undefined : { flags: 64 } });
   }
   if (i.type === 3 && cid === 'ato:can') return json({ type: 7, data: { content: 'Cancelado. Nada foi publicado.', components: [], attachments: [] } });
-  if (i.type === 3 && cid === 'ato:pub') { segue(() => publica(f, env, api, i)); return json({ type: 7, data: { content: '⏳ Gerando o ato final...', components: [], attachments: [] } }); }
+  if (i.type === 3 && cid === 'ato:pub') { segue(async () => { await publica(f, env, api, i); await reabrivel(f, i); }); return json({ type: 7, data: { content: '⏳ Gerando o ato final...', components: [], attachments: [] } }); }
   if (i.type === 3 && cid === 'ato:nd') {   // botão "Nº e data": janelinha só com esses dois campos
     try {
       const rasc = await lerRascunho(f, i), m = rasc.manual || {};
@@ -254,6 +262,10 @@ export async function trataAto(i, env, ctx, f, api, origem = '') {
     if (m.erro) return so_voce('❌ ' + m.erro);
     if (num && !/^\d{1,4}$/.test(num)) return so_voce('❌ O número deve conter só dígitos (ex.: 26).');
     segue(async () => { const rasc = await lerRascunho(f, i); rasc.manual = m; rasc.entrada.numdata = numeroEDataTxt(m); await mostraPrevia(f, env, api, i, rasc, rasc.assinante && rasc.assinante.imagem ? await lerAssinatura(f, i) : null); });
+    return json({ type: 6 });
+  }
+  if (i.type === 3 && cid === 'ato:reabre') {   // depois de finalizar: a prévia volta, com tudo o que foi escrito, para corrigir
+    segue(async () => { const rasc = await lerRascunho(f, i); await mostraPrevia(f, env, api, i, rasc, rasc.assinante && rasc.assinante.imagem ? await lerAssinatura(f, i) : null); });
     return json({ type: 6 });
   }
   if (i.type === 3 && cid === 'ato:mais') {   // continua o texto: o último bloco (para corrigir ou apagar) e um novo

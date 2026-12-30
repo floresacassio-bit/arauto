@@ -96,6 +96,12 @@ async function previa(f, env, api, i, r, png) {
   if (!x.ok) throw new Error('O Discord recusou a prévia: ' + x.status + ' ' + x.texto);
 }
 
+// Depois de finalizar: guarda o rascunho numa mensagem só para o autor, com o botão de reabrir a prévia (o texto não se perde)
+async function reabrivel(f, i) {
+  const r = await lerRascunho(f, i), png = await lerAssinatura(f, i);
+  await comArquivos(f, 'POST', `${API}/webhooks/${i.application_id}/${i.token}`, { flags: 64, content: '-# Achou um erro? **Reabrir prévia** traz de volta tudo o que você escreveu, para corrigir e gerar de novo.', components: [{ type: 1, components: [{ type: 2, style: 2, label: 'Reabrir prévia', custom_id: 'prj:reabre' }] }] }, comPng([{ nome: 'rascunho.json', bytes: enc.encode(JSON.stringify(r)), tipo: 'application/json' }], png));
+}
+
 async function finaliza(f, env, api, i) {
   const r = await lerRascunho(f, i), canal = env.PROJETOS_CANAL_ID || i.channel_id, { numero, data } = await numeroEData(env, api, canal, r.manual || {}, r.tipo);
   const png = await lerAssinatura(f, i), titulo = tituloProjeto(r.tipo, numero, data), fmt = r.formato || 'p', d = doc(r, numero, data, png);
@@ -165,8 +171,12 @@ export async function trataProjeto(i, env, ctx, f, api, origem = '') {
     return json({ type: i.message ? 6 : 5, data: i.message ? undefined : { flags: 64 } });
   }
   if (i.type === 3 && cid === 'prj:can') return json({ type: 7, data: { content: 'Cancelado. Nada foi publicado.', components: [], attachments: [] } });
-  if (i.type === 3 && cid === 'prj:pub') { segue(() => finaliza(f, env, api, i)); return json({ type: 7, data: { content: '⏳ Gerando o projeto final...', components: [], attachments: [] } }); }
+  if (i.type === 3 && cid === 'prj:pub') { segue(async () => { await finaliza(f, env, api, i); await reabrivel(f, i); }); return json({ type: 7, data: { content: '⏳ Gerando o projeto final...', components: [], attachments: [] } }); }
   if (i.type === 3 && cid === 'prj:edit') { try { const r = await lerRascunho(f, i); return json(formularioProjeto(r.tipo, r, r.entrada)); } catch (e) { return so_voce('❌ ' + e.message); } }
+  if (i.type === 3 && cid === 'prj:reabre') {   // depois de finalizar: a prévia volta, com tudo o que foi escrito, para corrigir
+    segue(async () => { const r = await lerRascunho(f, i); await previa(f, env, api, i, r, await lerAssinatura(f, i)); });
+    return json({ type: 6 });
+  }
   if (i.type === 3 && cid === 'prj:mais') {   // continua os artigos: o último bloco (para corrigir ou apagar) e um novo
     try {
       const r = await lerRascunho(f, i), ex = r.entrada.extras || [];
